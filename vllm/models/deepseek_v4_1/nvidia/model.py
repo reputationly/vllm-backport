@@ -696,17 +696,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
             assert intermediate_tensors is not None
             pre_mix = intermediate_tensors["pre_mix"]
         remote_aux = self.collect_remote_aux_hidden_states(intermediate_tensors)
-        aux_hidden_by_layer: dict[int, torch.Tensor] = {}
-        final_aux_recon: torch.Tensor | None = None
-        (
-            hidden_states,
-            residual,
-            post_mix,
-            res_mix,
-            pre_mix,
-            final_aux_recon,
-        ) = self._run_layer_range(
-            range(self.start_layer, self.decoder_replay_start),
+        hidden_states, pre_mix, aux_hidden_states = self._run_decoder_layers(
             hidden_states,
             positions,
             input_ids,
@@ -714,56 +704,10 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
             post_mix,
             res_mix,
             residual,
-            aux_hidden_by_layer,
+            full_num_tokens,
             engram_hashes,
             engram_mask,
         )
-        late_aux: list[torch.Tensor] = []
-        if self.decoder_replay_layers is not None:
-            hidden_states, pre_mix, *late_aux = self.decoder_replay_layers(
-                hidden_states,
-                positions,
-                input_ids,
-                pre_mix,
-                post_mix,
-                res_mix,
-                residual,
-            )
-        else:
-            (
-                hidden_states,
-                residual,
-                post_mix,
-                res_mix,
-                pre_mix,
-                final_aux_recon,
-            ) = self._run_layer_range(
-                range(self.decoder_replay_start, self.end_layer),
-                hidden_states,
-                positions,
-                input_ids,
-                pre_mix,
-                post_mix,
-                res_mix,
-                residual,
-                aux_hidden_by_layer,
-                engram_hashes,
-                engram_mask,
-            )
-            hidden_states = self._collapse(
-                hidden_states,
-                residual,
-                post_mix,
-                res_mix,
-                aux_hidden_by_layer,
-                final_aux_recon,
-                full_num_tokens,
-            )
-        aux_hidden_states = [
-            aux_hidden_by_layer[layer_id]
-            for layer_id in self.aux_hidden_state_layers
-            if layer_id in aux_hidden_by_layer
-        ] + late_aux
 
         if not get_pp_group().is_last_rank:
             return IntermediateTensors(
@@ -862,6 +806,96 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
             return final_aux_recon
         hidden_states = mhc_post_tilelang(hidden_states, residual, post_mix, res_mix)
         return hidden_states
+
+
+    def _run_decoder_layers(
+        self,
+        hidden_states: torch.Tensor,
+        positions: torch.Tensor,
+        input_ids: torch.Tensor | None,
+        pre_mix: torch.Tensor | None,
+        post_mix: torch.Tensor | None,
+        res_mix: torch.Tensor | None,
+        residual: torch.Tensor | None,
+        full_num_tokens: int,
+        engram_hashes: torch.Tensor | None,
+        engram_mask: torch.Tensor | None,
+    ) -> tuple[torch.Tensor, torch.Tensor | None, list[torch.Tensor]]:
+        """Run the decoder layers from ``start_layer`` to ``end_layer``.
+
+        Layers past the last KV source go through the decoder replay wrapper
+        when it exists; otherwise the whole range runs in one call. The two
+        paths must be interchangeable, so the tests compare them directly.
+        """
+        aux_hidden_by_layer: dict[int, torch.Tensor] = {}
+        final_aux_recon: torch.Tensor | None = None
+        late_aux: list[torch.Tensor] = []
+        if self.decoder_replay_layers is not None:
+            (
+                hidden_states,
+                residual,
+                post_mix,
+                res_mix,
+                pre_mix,
+                final_aux_recon,
+            ) = self._run_layer_range(
+                range(self.start_layer, self.decoder_replay_start),
+                hidden_states,
+                positions,
+                input_ids,
+                pre_mix,
+                post_mix,
+                res_mix,
+                residual,
+                aux_hidden_by_layer,
+                engram_hashes,
+                engram_mask,
+            )
+            hidden_states, pre_mix, *late_aux = self.decoder_replay_layers(
+                hidden_states,
+                positions,
+                input_ids,
+                pre_mix,
+                post_mix,
+                res_mix,
+                residual,
+            )
+        else:
+            (
+                hidden_states,
+                residual,
+                post_mix,
+                res_mix,
+                pre_mix,
+                final_aux_recon,
+            ) = self._run_layer_range(
+                range(self.start_layer, self.end_layer),
+                hidden_states,
+                positions,
+                input_ids,
+                pre_mix,
+                post_mix,
+                res_mix,
+                residual,
+                aux_hidden_by_layer,
+                engram_hashes,
+                engram_mask,
+            )
+            hidden_states = self._collapse(
+                hidden_states,
+                residual,
+                post_mix,
+                res_mix,
+                aux_hidden_by_layer,
+                final_aux_recon,
+                full_num_tokens,
+            )
+        aux_hidden_states = [
+            aux_hidden_by_layer[layer_id]
+            for layer_id in self.aux_hidden_state_layers
+            if layer_id in aux_hidden_by_layer
+        ] + late_aux
+        return hidden_states, pre_mix, aux_hidden_states
 
     def _run_replay_layers(
         self,

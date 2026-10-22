@@ -102,9 +102,29 @@ class DecoderReplayLayers:
                 row_outputs = self.run_layers(
                     *(None if t is None else t.index_select(0, rows) for t in inputs)
                 )
-        # The trimmed rows' outputs stay zero; nothing reads them.
+        # The trimmed rows' outputs stay stale; nothing reads them. Reuse a
+        # dead full-batch input buffer whose shape and dtype match instead of
+        # allocating a new zero tensor: that allocation is what pushes a replay
+        # step's peak past the profiled reserve on a 40 GiB card.
         num_tokens = hidden_states.shape[0]
-        return tuple(
-            out.new_zeros((num_tokens, *out.shape[1:])).index_copy_(0, rows, out)
-            for out in row_outputs
-        )
+        reusable = [t for t in inputs if t is not None]
+        used: set[int] = set()
+        outputs: list[torch.Tensor] = []
+        for out in row_outputs:
+            shape = (num_tokens, *out.shape[1:])
+            target = None
+            for buf in reusable:
+                if (
+                    id(buf) not in used
+                    and buf.dtype == out.dtype
+                    and buf.dtype.is_floating_point
+                    and tuple(buf.shape) == shape
+                ):
+                    target = buf
+                    used.add(id(buf))
+                    break
+            if target is None:
+                target = out.new_zeros(shape)
+            target.index_copy_(0, rows, out)
+            outputs.append(target)
+        return tuple(outputs)
