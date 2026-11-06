@@ -6,7 +6,7 @@ from typing import ClassVar
 import torch
 
 import vllm.envs as envs
-from vllm.config import VllmConfig
+from vllm.config import VllmConfig, get_current_vllm_config
 from vllm.config.cache import CacheDType
 from vllm.logger import init_logger
 from vllm.model_executor.layers.attention.mla_attention import (
@@ -24,6 +24,7 @@ from vllm.v1.attention.backend import (
     AttentionLayer,
     AttentionType,
     MultipleOf,
+    max_decode_query_len,
 )
 from vllm.v1.attention.ops.triton_decode_attention import decode_attention_fwd
 from vllm.v1.kv_cache_interface import KVCacheSpec
@@ -47,6 +48,27 @@ def _compute_num_kv_splits(max_seq_len: int, sm_count: int) -> int:
     ideal_splits = triton.next_power_of_2(max(1, max_seq_len // _MIN_WORK_PER_SPLIT))
     max_splits = sm_count * _SPLIT_OCCUPANCY_MULTIPLIER
     return min(ideal_splits, max_splits)
+
+
+def _reserve_attn_logits_workspace(
+    vllm_config: VllmConfig, max_decode_rows: int, q_num_heads: int, kv_lora_rank: int
+) -> None:
+    """Pre-size the shared workspace for the decode split-KV attn logits.
+
+    Reserving at the worst case (max_model_len -> max num_kv_splits,
+    max_decode_rows) before warmup/cudagraph capture means the per-call
+    ``get_simultaneous`` in ``forward_mqa`` never has to grow the buffer at
+    runtime (which would raise once the workspace is locked).
+    """
+    if not is_workspace_manager_initialized():
+        return
+    max_splits = _compute_num_kv_splits(
+        vllm_config.model_config.max_model_len,
+        current_platform.num_compute_units(),
+    )
+    current_workspace_manager().get_simultaneous(
+        ((max_decode_rows, q_num_heads, max_splits, kv_lora_rank + 1), torch.float32),
+    )
 
 
 class TritonMLAMetadataBuilder(MLACommonMetadataBuilder[MLACommonMetadata]):
@@ -94,37 +116,20 @@ class TritonMLAMetadataBuilder(MLACommonMetadataBuilder[MLACommonMetadata]):
         # so full-cudagraph capture admits it. Causal usage stays single-token.
         if getattr(self, "non_causal_multi_token_decode", False):
             self._init_reorder_batch_threshold(1, supports_spec_as_decode=True)
-        self._reserve_attn_logits_workspace()
+        # Decode reorder threshold is 1, so decode tokens <= max_num_seqs;
+        # the non-causal DSpark draft group flattens its block (see above).
+        _max_decode_rows = vllm_config.scheduler_config.max_num_seqs
+        if getattr(self, "non_causal_multi_token_decode", False):
+            _max_decode_rows *= self.reorder_batch_threshold
+        _reserve_attn_logits_workspace(
+            vllm_config,
+            _max_decode_rows,
+            self.num_heads * self.dcp_world_size,
+            self.mla_dims.kv_lora_rank,
+        )
 
     def update_draft_decode_metadata(self, _metadata: MLACommonMetadata) -> None:
         pass
-
-    def _reserve_attn_logits_workspace(self) -> None:
-        """Pre-size the shared workspace for the decode split-KV attn logits.
-
-        Reserving at the worst case (max_model_len -> max num_kv_splits,
-        max_num_seqs decode tokens) before warmup/cudagraph capture means the
-        per-call ``get_simultaneous`` in ``forward_mqa`` never has to grow the
-        buffer at runtime (which would raise once the workspace is locked).
-        """
-        if not is_workspace_manager_initialized():
-            return
-        # Decode reorder threshold is 1, so decode tokens <= max_num_seqs.
-        B = self.vllm_config.scheduler_config.max_num_seqs
-        # Non-causal DSpark draft flattens each request's block to query_len
-        # decode rows; cover max_num_seqs * block_len rows.
-        if getattr(self, "non_causal_multi_token_decode", False):
-            B *= self.reorder_batch_threshold
-        # DCP all-gathers the query heads before forward_mqa.
-        q_num_heads = self.num_heads * self.dcp_world_size
-        max_splits = _compute_num_kv_splits(
-            self.model_config.max_model_len,
-            current_platform.num_compute_units(),
-        )
-        lse_dim = self.mla_dims.kv_lora_rank + 1
-        current_workspace_manager().get_simultaneous(
-            ((B, q_num_heads, max_splits, lse_dim), torch.float32),
-        )
 
 
 class TritonMLABackend(MLACommonBackend):
@@ -260,6 +265,18 @@ class TritonMLAImpl(MLACommonImpl[MLACommonMetadata]):
             self.supports_quant_query_input = False
 
         self._sm_count = current_platform.num_compute_units()
+
+    def reserve_workspace(self) -> None:
+        # The builder reserves after memory profiling; reserve its upper bound
+        # here so the KV cache is sized around it.
+        vllm_config = get_current_vllm_config()
+        _reserve_attn_logits_workspace(
+            vllm_config,
+            vllm_config.scheduler_config.max_num_seqs
+            * max_decode_query_len(vllm_config),
+            self.num_heads * self.dcp_world_size,
+            self.kv_lora_rank,
+        )
 
     def forward_mqa(
         self,
