@@ -117,14 +117,34 @@ def _load_cudart_memcpy() -> Callable[..., int]:
 
 
 class HostStagingPool:
-    """Pinned host buffer registered with Mooncake for staging KV payloads."""
+    """Host buffer registered with Mooncake for staging KV payloads.
 
-    def __init__(self, store: Any, capacity_bytes: int) -> None:
+    `from_mem_pool` is used by `mode: dummy`: a dummy client can only map
+    shared-memory segments it was told about, so the buffer is allocated from
+    Mooncake's mem pool (`alloc_from_mem_pool`) instead of being a torch pinned
+    allocation.
+    """
+
+    def __init__(
+        self, store: Any, capacity_bytes: int, from_mem_pool: bool = False
+    ) -> None:
         if capacity_bytes <= 0:
             raise ValueError("host_staging_bytes must be positive")
         self.capacity_bytes = capacity_bytes
-        self.buffer = torch.empty(capacity_bytes, dtype=torch.uint8, pin_memory=True)
-        self.base_addr = self.buffer.data_ptr()
+        if from_mem_pool:
+            addr = int(store.alloc_from_mem_pool(capacity_bytes))
+            if addr == 0:
+                raise RuntimeError(
+                    f"alloc_from_mem_pool({capacity_bytes}) failed for the "
+                    f"host staging pool"
+                )
+            self.buffer: torch.Tensor | None = None
+            self.base_addr = addr
+        else:
+            self.buffer = torch.empty(
+                capacity_bytes, dtype=torch.uint8, pin_memory=True
+            )
+            self.base_addr = self.buffer.data_ptr()
         ret = store.register_buffer(self.base_addr, capacity_bytes)
         if ret != 0:
             raise RuntimeError(

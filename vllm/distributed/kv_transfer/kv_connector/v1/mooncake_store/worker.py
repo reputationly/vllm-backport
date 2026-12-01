@@ -1537,8 +1537,11 @@ def _reused_transfer_engine() -> SharedMooncakeTransferEngine:
 class MooncakeStoreWorker:
     """Worker-side component for MooncakeStoreConnector."""
 
-    # Bare workers built with __new__ in tests read this default.
+    # Bare workers built with __new__ in tests read these defaults.
     _reuse_pd_transfer_engine: bool = False
+    _dummy_mode: bool = False
+    host_staging_bytes: int = 0
+    _host_staging: HostStagingPool | None = None
 
     @staticmethod
     def _parse_host_staging_bytes(extra_config: dict[str, Any]) -> int:
@@ -1663,6 +1666,13 @@ class MooncakeStoreWorker:
         # this client to the MooncakeConnector TransferEngine in this process
         # instead of creating a second one inside setup().
         store_config = MooncakeStoreConfig.load_from_config()
+        self._dummy_mode = store_config.mode == "dummy"
+        if self._dummy_mode and self.host_staging_bytes == 0:
+            raise ValueError(
+                "Mooncake dummy mode requires host staging: the node-local "
+                "client can only map buffers from its own mem pool, so set "
+                "host_staging=true in kv_connector_extra_config"
+            )
         # Validate and create the custom memory pool before initializing the
         # store so failures cannot leak a partially initialized store handle.
         self._mem_pool = self._create_mem_pool(extra_config, model_config)
@@ -1696,11 +1706,14 @@ class MooncakeStoreWorker:
         if self.host_staging_bytes > 0:
             try:
                 self._host_staging = HostStagingPool(
-                    self.store, self.host_staging_bytes
+                    self.store,
+                    self.host_staging_bytes,
+                    from_mem_pool=self._dummy_mode,
                 )
                 logger.info(
-                    "Mooncake host staging enabled: %d bytes",
+                    "Mooncake host staging enabled: %d bytes%s",
                     self.host_staging_bytes,
+                    " (mem pool)" if self._dummy_mode else "",
                 )
             except Exception as e:
                 logger.warning(
@@ -2165,6 +2178,20 @@ class MooncakeStoreWorker:
 
         self.num_blocks = self._kv_cache_config.num_blocks
         use_group_regions = self._kv_cache_config.hisparse_host_num_blocks is not None
+        if self._dummy_mode and use_group_regions:
+            raise NotImplementedError(
+                "Mooncake dummy mode does not support HiSparse host-resident KV "
+                "regions yet"
+            )
+        # A dummy client can only map shared-memory buffers, so device-resident
+        # KV tensors cannot be registered there. Every put/get goes through the
+        # host staging pool instead, which is allocated from that mem pool.
+        skip_device_registration = self._dummy_mode
+        if skip_device_registration:
+            logger.info(
+                "Mooncake dummy mode: skipping device KV registration "
+                "(all payloads are staged through the host pool)"
+            )
         register_kv = not self._reuse_pd_transfer_engine
         if not register_kv:
             logger.info(
@@ -2196,7 +2223,7 @@ class MooncakeStoreWorker:
                     continue
                 seen_storage_ptrs.add(base_addr)
                 region_len = cache_storage.nbytes()
-                if register_kv:
+                if register_kv and not skip_device_registration:
                     ret = self.store.register_buffer(base_addr, region_len)
                     if ret != 0:
                         logger.error(
@@ -2279,7 +2306,7 @@ class MooncakeStoreWorker:
 
                 registered_len = registered_buffers.get(base_addr)
                 if registered_len is None:
-                    if register_kv:
+                    if register_kv and not skip_device_registration:
                         ret = self.store.register_buffer(base_addr, region_len)
                         if ret != 0:
                             mem_kind = "host" if is_host_resident else "device"
