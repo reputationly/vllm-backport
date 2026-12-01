@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from vllm.entrypoints.generate.base.protocol import DeltaMessage
 from vllm.entrypoints.openai.chat_completion.message_assembly import (
@@ -12,6 +12,12 @@ from vllm.entrypoints.serve.utils.tool_calls_utils import (
     resolve_finish_reason,
 )
 from vllm.parser.abstract_parser import Parser
+
+if TYPE_CHECKING:
+    from vllm.entrypoints.openai.chat_completion.sampling_policy import (
+        VendorProfile,
+        VendorState,
+    )
 
 
 class ChatStreamStep(NamedTuple):
@@ -37,6 +43,8 @@ class ChatStreamProcessor:
         *,
         enable_auto_tools: bool,
         parser_cls: type[Parser] | None,
+        policy: "VendorProfile | None" = None,
+        vendor_state: "VendorState | None" = None,
     ) -> None:
         self.request = request
         self.parser = parser
@@ -48,6 +56,28 @@ class ChatStreamProcessor:
         # Logprobs and token IDs would leak hidden reasoning through decoded
         # logprob tokens or raw IDs, so callers drop both on every chunk.
         self.hide_metadata = parser is not None and not request.include_reasoning
+        # Vendor profile (see sampling_policy.py): models without one keep
+        # vLLM's own finish_reason and output rules.
+        self.policy: VendorProfile | None = policy
+        self._vendor_state: VendorState | None = vendor_state
+        self.body_limit = (
+            vendor_state.body_limit
+            if (
+                policy is not None
+                and policy.answer_only_max_tokens
+                and vendor_state is not None
+                and vendor_state.thinking
+            )
+            else None
+        )
+        self.generated_token_ids: list[int] = []
+        self.answer_tokens = 0
+        self.answer_started = self.body_limit is not None and (
+            parser is None or not vendor_state.thinking
+        )
+        self.budget_spent = False
+        self._abort_requested = False
+        self.content_started = False
 
     def step(
         self,
@@ -91,11 +121,74 @@ class ChatStreamProcessor:
         else:
             delta = DeltaMessage(content=delta_text)
         self.num_output_tokens += len(delta_token_ids)
+        self.generated_token_ids.extend(delta_token_ids)
+
+        if delta is not None and self.policy is not None:
+            delta = self._apply_profile_output(delta)
+
+        self._count_answer_tokens()
 
         if delta is not None:
             delta = maybe_filter_parallel_tool_calls(delta, self.request)
         if finish_reason is not None:
+            if self.budget_spent and finish_reason in ("abort", "cancelled"):
+                # We stopped the engine at the answer-only budget; the hosted
+                # API reports that as a length cap, not an abort.
+                finish_reason = "length"
             finish_reason = resolve_finish_reason(
-                finish_reason, self.request, self.tools_streamed
+                finish_reason,
+                self.request,
+                self.tools_streamed,
+                profiled=self.policy is not None,
+                legacy_functions=self._legacy_functions,
             )
         return ChatStreamStep(delta, finish_reason)
+
+    def take_abort_request(self) -> bool:
+        """Whether the answer-only budget was just spent; clears the flag."""
+        requested, self._abort_requested = self._abort_requested, False
+        return requested
+
+    @property
+    def _legacy_functions(self) -> bool:
+        state = self._vendor_state
+        return bool(state is not None and state.legacy_functions)
+
+    def _apply_profile_output(self, delta: DeltaMessage) -> DeltaMessage | None:
+        """Profile output rules: drop the blank line a template emits."""
+        assert self.policy is not None
+        if (
+            self.policy.strip_leading_newlines
+            and not self.content_started
+            and delta.content
+        ):
+            stripped = delta.content.lstrip("\n")
+            if stripped or delta.reasoning or delta.tool_calls:
+                delta.content = stripped
+            else:
+                return None
+        if delta.content and not delta.content.isspace():
+            self.content_started = True
+        return delta
+
+    def _count_answer_tokens(self) -> bool:
+        """Track the answer-only budget (design D2) and report when it is spent.
+
+        Answer tokens are counted from the token IDs rather than the decoded
+        text: markdown answers stream in tiny whitespace-only chunks, which
+        would make a text-based count undershoot the budget.
+        """
+        if self.body_limit is None or self.budget_spent:
+            return self.budget_spent
+        generated = self.generated_token_ids
+        if self.parser is None:
+            content_tokens = len(generated)
+        else:
+            content_tokens = len(generated) - min(
+                self.parser.count_reasoning_tokens(tuple(generated)), len(generated)
+            )
+        self.answer_tokens = content_tokens
+        if content_tokens >= self.body_limit and not self.budget_spent:
+            self.budget_spent = True
+            self._abort_requested = True
+        return self.budget_spent
