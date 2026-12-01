@@ -1,0 +1,4 @@
+{% for m in messages %}<|ernie:im_start|>{{ m['role'] }}
+{{ m['content'] }}<|ernie:im_end|>
+{% endfor %}{% if add_generation_prompt %}<|ernie:im_start|>assistant
+{% endif %}
