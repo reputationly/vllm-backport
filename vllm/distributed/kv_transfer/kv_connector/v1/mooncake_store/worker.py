@@ -60,6 +60,10 @@ from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.data import (  
     ReqMeta,
     TailKeyBoundary,
 )
+from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.host_staging import (
+    HostStagingPool,
+    parse_size,
+)
 from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.layout import (  # noqa: E501
     ATTENTION_STORE_LAYOUTS,
     AttentionStoreLayout,
@@ -1537,6 +1541,27 @@ class MooncakeStoreWorker:
     _reuse_pd_transfer_engine: bool = False
 
     @staticmethod
+    def _parse_host_staging_bytes(extra_config: dict[str, Any]) -> int:
+        """Resolve the opt-in host staging capacity in bytes (0 = disabled)."""
+        enabled = extra_config.get("host_staging", False)
+        if isinstance(enabled, str):
+            enabled = enabled.strip().lower() in ("1", "true", "yes")
+        if not enabled:
+            return 0
+        raw = extra_config.get("host_staging_bytes", "1GB")
+        try:
+            capacity = parse_size(raw)
+        except (TypeError, ValueError) as e:
+            logger.warning(
+                "Invalid host_staging_bytes=%r (%s); host staging disabled",
+                raw,
+                e,
+            )
+            return 0
+        logger.info("Mooncake host staging requested: %d bytes", capacity)
+        return capacity
+
+    @staticmethod
     def _create_mem_pool(
         extra_config: dict[str, Any], model_config: ModelConfig
     ) -> torch.cuda.MemPool | None:
@@ -1617,6 +1642,8 @@ class MooncakeStoreWorker:
             self.kv_role in ("kv_producer", "kv_both") or self.save_decode_cache
         )
         self.load_async = extra_config.get("load_async", True)
+        self.host_staging_bytes = self._parse_host_staging_bytes(extra_config)
+        self._host_staging: HostStagingPool | None = None
         # Mirrors MooncakeStoreConnector._capacity_only.
         self._capacity_only = (
             self.kv_role == "kv_consumer"
@@ -1663,6 +1690,25 @@ class MooncakeStoreWorker:
         setup_mooncake_store(
             self.store, store_config, local_hostname, engine=shared_engine
         )
+
+        # The pool registers its buffer with the store, so it must be created
+        # after the store is set up. A failure only disables staging.
+        if self.host_staging_bytes > 0:
+            try:
+                self._host_staging = HostStagingPool(
+                    self.store, self.host_staging_bytes
+                )
+                logger.info(
+                    "Mooncake host staging enabled: %d bytes",
+                    self.host_staging_bytes,
+                )
+            except Exception as e:
+                logger.warning(
+                    "Mooncake host staging disabled (falling back to the "
+                    "zero-copy path): %s",
+                    e,
+                )
+        self.store_service.host_staging = self._host_staging
 
         preferred_segment = rdma_utils.get_configured_preferred_segment(extra_config)
         self.preferred_segment = preferred_segment
