@@ -11,6 +11,7 @@ from typing import Any, Final, cast
 
 from fastapi import Request
 
+import vllm.envs as envs
 from vllm.engine.protocol import EngineClient
 from vllm.entrypoints.generate.base.protocol import (
     DeltaMessage,
@@ -41,6 +42,10 @@ from vllm.entrypoints.openai.chat_completion.protocol import (
     ChatCompletionResponseStreamChoice,
     ChatCompletionStreamResponse,
     ChatMessage,
+)
+from vllm.entrypoints.openai.chat_completion.sampling_policy import (
+    policy_for,
+    set_active_profile,
 )
 from vllm.entrypoints.openai.chat_completion.stream_processor import (
     ChatStreamProcessor,
@@ -182,6 +187,19 @@ class OpenAIServingChat(GenerateBaseServing):
         self.enable_force_include_usage = enable_force_include_usage
         self.enable_per_request_metrics = enable_per_request_metrics
         self.default_sampling_params = self.model_config.get_diff_sampling_param()
+        self.sampling_policy = policy_for(self.model_config)
+        # One model per process, so the request gate can read the profile from
+        # module state instead of threading it through every validator.
+        set_active_profile(self.sampling_policy)
+        if (
+            self.sampling_policy is not None
+            and self.sampling_policy.requires_stop_strings
+            and envs.VLLM_MAX_STOP_STRINGS < 16
+        ):
+            raise ValueError(
+                f"VLLM_MAX_STOP_STRINGS must be at least 16 to serve a model "
+                f"with a vendor API profile (got {envs.VLLM_MAX_STOP_STRINGS})"
+            )
         mc = self.model_config
         self.override_max_tokens = (
             self.default_sampling_params.get("max_tokens")
@@ -380,6 +398,7 @@ class OpenAIServingChat(GenerateBaseServing):
                 sampling_params = request.to_sampling_params(
                     max_tokens,
                     self.default_sampling_params,
+                    sampling_policy=self.sampling_policy,
                 )
 
             self._log_inputs(
