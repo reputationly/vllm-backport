@@ -235,6 +235,7 @@ if TYPE_CHECKING:
         "full",
         "relax",
     ] = "relax"
+    VLLM_STARTUP_WARMUP_TOKENS: int = 0
     VLLM_USE_FUSED_MOE_GROUPED_TOPK: bool = True
     VLLM_MOE_SKIP_PADDING: bool = True
     VLLM_STEP5_SHARD_SP_SHARED_EXPERT: bool = False
@@ -1897,6 +1898,12 @@ environment_variables: dict[str, Callable[[], Any]] = {
         ],
     ),
     # Whether to use fused grouped_topk used for MoE expert selection.
+    # Prefill this many random tokens once, right before the API server opens
+    # its port. Absorbs the one-off first-long-request JIT/autotune cost that
+    # GLM-5.3 and DeepSeek-V4 pay on A100 (15-30s at 128K). 0 disables.
+    "VLLM_STARTUP_WARMUP_TOKENS": lambda: int(
+        os.getenv("VLLM_STARTUP_WARMUP_TOKENS", "0")
+    ),
     "VLLM_USE_FUSED_MOE_GROUPED_TOPK": lambda: bool(
         int(os.getenv("VLLM_USE_FUSED_MOE_GROUPED_TOPK", "1"))
     ),
