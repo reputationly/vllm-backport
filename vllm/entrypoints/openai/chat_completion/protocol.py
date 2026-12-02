@@ -865,6 +865,8 @@ class ChatCompletionRequest(OpenAIBaseModel):
         # Apply the model family's hosted sampling semantics (see
         # sampling_policy.py); models without a policy are untouched.
         policy = sampling_policy if envs.VLLM_VENDOR_SAMPLING_POLICY else None
+        answer_budget = False
+        thinking_token_budget = self.thinking_token_budget
         if policy is not None:
             if vendor.profile_gate_enabled() and vendor.ACTIVE_PROFILE is policy:
                 state = self._vendor_state
@@ -921,6 +923,27 @@ class ChatCompletionRequest(OpenAIBaseModel):
             sampling_params["repetition_penalty"] = resolved.repetition_penalty
             sampling_params["presence_penalty"] = resolved.presence_penalty
             sampling_params["frequency_penalty"] = resolved.frequency_penalty
+
+            # Qwen: ``max_tokens`` caps the answer only, thinking has its own
+            # budget (design D2). The engine limit covers both.
+            if (
+                policy.answer_only_max_tokens
+                and state.body_limit is not None
+                and state.thinking
+            ):
+                budget = (self.model_extra or {}).get("thinking_budget")
+                if budget is None:
+                    budget = {
+                        "low": 4096,
+                        "medium": 16384,
+                        "xhigh": 262144,
+                    }.get(state.effort or "", 131072)
+                thinking_token_budget = budget
+                max_tokens = max_tokens + budget
+                # With an answer-only budget the caller needs per-token output
+                # to know when the answer is complete, so the engine streams
+                # DELTA even for a non-streaming request.
+                answer_budget = True
         if (skip_special_tokens := self.skip_special_tokens) is None:
             skip_special_tokens = default_sampling_params.get(
                 "skip_special_tokens", True
@@ -970,13 +993,15 @@ class ChatCompletionRequest(OpenAIBaseModel):
             spaces_between_special_tokens=self.spaces_between_special_tokens,
             include_stop_str_in_output=self.include_stop_str_in_output,
             output_kind=(
-                RequestOutputKind.DELTA if self.stream else RequestOutputKind.FINAL_ONLY
+                RequestOutputKind.DELTA
+                if (self.stream or answer_budget)
+                else RequestOutputKind.FINAL_ONLY
             ),
             stream_interval=self.stream_interval,
             structured_outputs=self.extract_structured_outputs(),
             logit_bias=self.logit_bias,
             bad_words=self.bad_words,
-            thinking_token_budget=self.thinking_token_budget,
+            thinking_token_budget=thinking_token_budget,
             allowed_token_ids=self.allowed_token_ids,
             extra_args=extra_args or None,
             skip_clone=True,  # Created fresh per request, safe to skip clone
