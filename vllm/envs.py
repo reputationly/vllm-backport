@@ -236,6 +236,11 @@ if TYPE_CHECKING:
         "relax",
     ] = "relax"
     VLLM_STARTUP_WARMUP_TOKENS: int = 0
+    # DeepSeek-V4.1 frontend: encode a long prompt in parallel chunks and cache
+    # chunk token ids across turns. Set to 0 to fall back to whole-string encode.
+    VLLM_DSV41_SEGMENTED_ENCODE: bool = True
+    VLLM_DSV41_FRONTEND_TIMING: bool = False
+    VLLM_DSV41_ENCODE_CACHE_TOKENS: int = 50_000_000
     VLLM_USE_FUSED_MOE_GROUPED_TOPK: bool = True
     VLLM_MOE_SKIP_PADDING: bool = True
     VLLM_STEP5_SHARD_SP_SHARED_EXPERT: bool = False
@@ -1905,6 +1910,15 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # GLM-5.3 and DeepSeek-V4 pay on A100 (15-30s at 128K). 0 disables.
     "VLLM_STARTUP_WARMUP_TOKENS": lambda: int(
         os.getenv("VLLM_STARTUP_WARMUP_TOKENS", "0")
+    ),
+    "VLLM_DSV41_SEGMENTED_ENCODE": lambda: bool(
+        int(os.getenv("VLLM_DSV41_SEGMENTED_ENCODE", "1"))
+    ),
+    "VLLM_DSV41_FRONTEND_TIMING": lambda: bool(
+        int(os.getenv("VLLM_DSV41_FRONTEND_TIMING", "0"))
+    ),
+    "VLLM_DSV41_ENCODE_CACHE_TOKENS": lambda: int(
+        os.getenv("VLLM_DSV41_ENCODE_CACHE_TOKENS", "50000000")
     ),
     "VLLM_USE_FUSED_MOE_GROUPED_TOPK": lambda: bool(
         int(os.getenv("VLLM_USE_FUSED_MOE_GROUPED_TOPK", "1"))
