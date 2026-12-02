@@ -24,6 +24,9 @@ from vllm.model_executor.warmup.attention_warmup import (
 from vllm.model_executor.warmup.b12x_warmup import b12x_warmup
 from vllm.model_executor.warmup.cutedsl_warmup import cutedsl_warmup
 from vllm.model_executor.warmup.deep_gemm_warmup import deep_gemm_warmup
+from vllm.model_executor.warmup.deepseek_v41_engram_warmup import (
+    deepseek_v41_engram_lookup_warmup,
+)
 from vllm.model_executor.warmup.flashinfer_autotune_cache import (
     get_flashinfer_mm_encoder_autotune_config,
     resolve_flashinfer_autotune_v2_root,
@@ -358,6 +361,9 @@ def kernel_warmup(worker: "Worker", *, process_local_only: bool = False):
 
     flashinfer_sparse_mla_decode_autotune_warmup(worker)
     deepseek_v4_sparse_mla_attention_warmup(worker)
+    # The Engram lookup kernel tiles rows by a constexpr BLOCK_R, so the first
+    # request of a batch size range would otherwise JIT inside inference.
+    deepseek_v41_engram_lookup_warmup(worker)
     step5_dsa_warmup(worker)
 
     # Deep GEMM warmup
