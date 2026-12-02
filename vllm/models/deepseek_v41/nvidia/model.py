@@ -67,6 +67,7 @@ from vllm.model_executor.models.utils import (
     is_pp_missing_parameter,
     make_layers,
     maybe_prefix,
+    spec_decode_needs_target_embed,
 )
 from vllm.models.common.ops.sequence_parallel import (
     sp_all_gather,
@@ -828,6 +829,8 @@ class DeepseekV4DecoderLayer(nn.Module):
 
 
 class DeepseekV4Model(nn.Module, EagleModelMixin):
+    supports_aux_hidden_states_over_pp = True
+
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__()
 
@@ -974,7 +977,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
         else:
             self.candidate_block_buffer = None
 
-        if get_pp_group().is_first_rank:
+        if get_pp_group().is_first_rank or spec_decode_needs_target_embed(vllm_config):
             # On SM80 embed_input_ids sums the vocabulary shards with the
             # two-shot kernel too (and so does the DSpark draft model, which
             # shares this module).
@@ -1394,6 +1397,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                 {
                     "hidden_states": hidden_states,
                     "pre_mix": pre_mix,
+                    **self.pack_local_aux_hidden_states(aux_hidden_states),
                     **(
                         self.pipeline_relay.transfer(
                             positions,
