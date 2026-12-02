@@ -36,6 +36,7 @@ from vllm.entrypoints.generate.base.protocol import (
     StreamOptions,
     ToolCall,
     TopLogprobsParam,
+    apply_reasoning_field_alias,
     resolve_return_mm_kwargs_alias,
     structured_outputs_from_response_format,
     validate_cache_salt,
@@ -123,7 +124,7 @@ class ChatMessage(OpenAIBaseModel):
         data = handler(self)
         if len(data.get("tool_calls", [])) == 0:
             data.pop("tool_calls", None)
-        return data
+        return apply_reasoning_field_alias(data)
 
 
 class ChatCompletionLogProb(OpenAIBaseModel):

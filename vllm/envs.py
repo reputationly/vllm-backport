@@ -335,6 +335,9 @@ if TYPE_CHECKING:
     VLLM_DEBUG_WORKSPACE: bool = False
     VLLM_DISABLE_SHARED_EXPERTS_STREAM: bool = False
     VLLM_DISABLE_DSV4_MEGAMOE_SHARED_EXPERT_FUSION: bool = False
+    # Emit the chain of thought as ``reasoning_content`` instead of
+    # ``reasoning`` in chat completion responses and stream deltas.
+    VLLM_REASONING_OUTPUT_AS_REASONING_CONTENT: bool = False
     VLLM_SKINNY_GEMM_MAX_WEIGHT_BYTES: int = 0
     VLLM_SHARED_EXPERTS_STREAM_TOKEN_THRESHOLD: int = 256
     VLLM_MULTI_STREAM_GEMM_TOKEN_THRESHOLD: int = 1024
@@ -2297,6 +2300,21 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # SM100 kernel as the routed FP4 experts.
     "VLLM_DISABLE_DSV4_MEGAMOE_SHARED_EXPERT_FUSION": lambda: bool(
         int(os.getenv("VLLM_DISABLE_DSV4_MEGAMOE_SHARED_EXPERT_FUSION", "0"))
+    ),
+    # Emit the assistant's chain of thought as ``reasoning_content`` instead of
+    # ``reasoning`` in chat completion responses and stream deltas.
+    #
+    # Requests already accept either spelling (ChatCompletionRequest's
+    # _normalize_messages_before folds ``reasoning_content`` into ``reasoning``),
+    # but responses only ever emit ``reasoning``, so a client written against an
+    # API that emits ``reasoning_content`` reads nothing and silently drops the
+    # chain of thought. Set this when serving as a drop-in replacement for such
+    # an endpoint.
+    #
+    # Renames the wire key only; the model field stays ``reasoning``, so the
+    # Anthropic/Cohere/Responses paths that read ``.reasoning`` are untouched.
+    "VLLM_REASONING_OUTPUT_AS_REASONING_CONTENT": lambda: (
+        os.environ.get("VLLM_REASONING_OUTPUT_AS_REASONING_CONTENT", "0") == "1"
     ),
     # Size cap for the lm_head skinny-GEMM (wvSplitK) weight guard: weights
     # larger than this skip the skinny path at 1 < n <= 5 (see
