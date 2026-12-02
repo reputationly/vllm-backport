@@ -116,6 +116,10 @@ if TYPE_CHECKING:
     VLLM_MAX_STOP_STRINGS: int = 4
     VLLM_MAX_STOP_TOKEN_IDS: int = 128
     VLLM_MAX_TOKENIZE_TOKENS: int | None = None
+    VLLM_VENDOR_API_PROFILE: bool = True
+    """Request gate + chat-template stage of the vendor API profile."""
+    VLLM_VENDOR_SAMPLING_POLICY: bool = True
+    """Follow the hosted sampling semantics of the served model family."""
     VLLM_MAX_NUM_BAD_WORDS: int = 128
     VLLM_MAX_BAD_WORDS_TOTAL_TOKENS: int = 1024
     VLLM_PLUGINS: list[str] | None = None
@@ -1223,6 +1227,18 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # requests from a single API call. Default: 1024.
     "VLLM_MAX_COMPLETION_PROMPTS": lambda: int(
         os.environ.get("VLLM_MAX_COMPLETION_PROMPTS", "1024")
+    ),
+    # Request gate + chat-template stage of the vendor API profile. Turning
+    # this off keeps the sampling semantics but stops rejecting/rewriting
+    # parameters, which is useful when bisecting a behaviour change.
+    "VLLM_VENDOR_API_PROFILE": lambda: (
+        os.environ.get("VLLM_VENDOR_API_PROFILE", "1") == "1"
+    ),
+    # Follow the hosted sampling semantics of the model family being served
+    # (see entrypoints/openai/chat_completion/sampling_policy.py). Models
+    # without a policy are untouched.
+    "VLLM_VENDOR_SAMPLING_POLICY": lambda: (
+        os.environ.get("VLLM_VENDOR_SAMPLING_POLICY", "1") == "1"
     ),
     # Maximum number of stop strings allowed in a single request.
     "VLLM_MAX_STOP_STRINGS": lambda: int(os.environ.get("VLLM_MAX_STOP_STRINGS", "4")),
