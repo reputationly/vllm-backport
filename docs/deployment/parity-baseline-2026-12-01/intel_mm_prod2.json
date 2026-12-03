@@ -1,0 +1,162 @@
+[
+ {
+  "content": "设水池容量为 1。\n\n1. **两管每小时注水量：**\n   - 甲管：\\(\\frac{1}{6}\\) 池/小时\n   - 乙管：\\(\\frac{1}{9}\\) 池/小时\n\n2. **两管同时开 2 小时，已注水量：**\n   \\[\n   2\\times\\left(\\frac{1}{6}+\\frac{1}{9}\\right)\n   =2\\times\\frac{5}{18}\n   =\\frac{5}{9}\n   \\]\n   剩余水量为：\n   \\[\n   1-\\frac{5}{9}=\\frac{4}{9}\n   \\]\n\n3. **关闭乙管后，甲管单独注满剩余部分所需时间：**\n   \\[\n   \\frac{4}{9}\\div\\frac{1}{6}\n   =\\frac{4}{9}\\times6\n   =\\frac{8}{3}\\text{ 小时}\n   \\]\n\n**答：甲管还需 \\(\\frac{8}{3}\\) 小时，即 2 小时 40 分钟注满。**",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 234,
+   "total_tokens": 716,
+   "completion_tokens": 482,
+   "prompt_tokens_details": null,
+   "completion_tokens_details": {
+    "reasoning_tokens": 257
+   }
+  },
+  "tag": "math",
+  "prompt": "一个水池有两个进水管，甲管单独 6 小时注满，乙管单独 9 小时注满。两管同时开 2 小时后关掉乙管，问甲管还需几小时注满？给出计算过程。"
+ },
+ {
+  "content": "**说真话的是 B。**\n\n逐一排除：\n\n- **若 A 说真话**：B 的陈述为假，即“C 在说谎”是假的，所以 C 说真话。这样 A、C 都为真，与“恰有一人说真话”矛盾。\n- **若 C 说真话**：A、B 都在说谎。但 A 说“B 在说谎”此时恰好是真的，与 A 说谎矛盾。\n- 因此只能是 **B 说真话**。\n\n验证：B 说“C 在说谎”——是真的；A 说“B 在说谎”——是假的；C 说“A 和 B 都在说谎”——也是假的。恰好只有 B 说真话。",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 223,
+   "total_tokens": 1393,
+   "completion_tokens": 1170,
+   "prompt_tokens_details": null,
+   "completion_tokens_details": {
+    "reasoning_tokens": 1034
+   }
+  },
+  "tag": "logic",
+  "prompt": "三个人 A/B/C 中恰有一人说真话。A 说：B 在说谎。B 说：C 在说谎。C 说：A 和 B 都在说谎。谁说真话？"
+ },
+ {
+  "content": "前提：数组必须已按**升序**排列。以下实现返回从 `0` 开始的下标，找不到返回 `-1`。\n\n```python\ndef binary_search(nums, target):\n    # 搜索区间为闭区间 [left, right]\n    left, right = 0, len(nums) - 1\n\n    while left <= right:\n        mid = left + (right - left) // 2\n\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            # mid 处的值偏小，继续搜索右半部分\n            left = mid + 1\n        else:\n            # mid 处的值偏大，继续搜索左半部分\n            right = mid - 1\n\n    return -1\n```\n\n### 边界条件说明\n\n1. **空数组**：`right = -1`，循环不会执行，直接返回 `-1`。\n2. **循环条件 `left <= right`**：只要区间非空就继续查找；`left > right` 表示搜索区间为空。\n3. **只有一个元素**：`left` 和 `right` 均为 `0`，查找该元素后返回对应下标或 `-1`。\n4. **更新边界时排除 `mid`**：使用 `left = mid + 1` 和 `right = mid - 1`，避免重复检查同一位置，防止死循环。\n5. **目标在首尾位置**：都能正常找到，返回 `0` 或 `len(nums) - 1`。\n6. **目标超出数组范围**：区间逐步缩小，最终返回 `-1`。\n7. **存在重复元素**：返回任意一个匹配元素的下标，不保证是第一次出现的位置。\n\n### 使用示例\n\n```python\nnums = [1, 3, 5, 7, 9, 11]\n\nprint(binary_search(nums, 7))   # 3\nprint(binary_search(nums, 4))   # -1\nprint(binary_search([], 4))     # -1\n```\n\n- **时间复杂度**：`O(log n)`\n- **空间复杂度**：`O(1)`",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 205,
+   "total_tokens": 1452,
+   "completion_tokens": 1247,
+   "prompt_tokens_details": null,
+   "completion_tokens_details": {
+    "reasoning_tokens": 808
+   }
+  },
+  "tag": "code",
+  "prompt": "用 Python 实现二分查找，返回下标，找不到返回 -1，并说明边界条件。"
+ },
+ {
+  "content": "可以改写为**列表推导式**：\n\n```python\nr = [i ** 2 for i in x if i % 2 == 0]\n```\n\n### 这行代码的含义\n- `for i in x`：遍历 `x` 中的每个元素。\n- `if i % 2 == 0`：只保留偶数。\n- `i ** 2`：计算保留元素的平方。\n- 最外层的 `[]`：将结果组成列表，赋值给 `r`。\n\n### 为什么更清晰\n1. **直接表达处理意图**：一眼就能看出是“筛选偶数，再计算平方”。\n2. **减少样板代码**：不需要先创建空列表，再反复调用 `append`。\n3. **行为与原代码一致**：结果保持原有顺序和重复元素，也不会修改 `x`。\n\n例如：\n\n```python\nx = [1, 2, 3, 4, 5]\nr = [i ** 2 for i in x if i % 2 == 0]\nprint(r)  # [4, 16]\n```",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 221,
+   "total_tokens": 1204,
+   "completion_tokens": 983,
+   "prompt_tokens_details": null,
+   "completion_tokens_details": {
+    "reasoning_tokens": 761
+   }
+  },
+  "tag": "refactor",
+  "prompt": "把下面这段代码改成更清晰的写法并解释原因：\nr=[]\nfor i in x:\n    if i%2==0:\n        r.append(i*i)"
+ },
+ {
+  "content": "The MoE layer routes tokens to the top-k experts and performs all-to-all communication between experts.",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 216,
+   "total_tokens": 414,
+   "completion_tokens": 198,
+   "prompt_tokens_details": null,
+   "completion_tokens_details": {
+    "reasoning_tokens": 175
+   }
+  },
+  "tag": "translation",
+  "prompt": "翻译成英文，保持术语准确：MoE 层把 token 路由到 top-k 专家，并在专家间做 all-to-all 通信。"
+ },
+ {
+  "content": "PagedAttention 借鉴操作系统虚拟内存的分页思想，将 KV Cache 划分为固定大小的块，避免每条序列都占用连续的显存空间。  \n它通过块表维护“逻辑块→物理块”的映射，让注意力算子按需访问分散存放的 KV 块，从而减少内存碎片和预留浪费。  \n借助这种块级管理，系统可以动态分配和共享缓存，高效处理并发请求，提升大模型推理的显存利用率与吞吐量。",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 198,
+   "total_tokens": 1041,
+   "completion_tokens": 843,
+   "prompt_tokens_details": null,
+   "completion_tokens_details": {
+    "reasoning_tokens": 748
+   }
+  },
+  "tag": "summary",
+  "prompt": "用三句话总结 PagedAttention 的核心思想。"
+ },
+ {
+  "content": "{\"city\": \"杭州\", \"days\": 3, \"budget\": 2000}",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 216,
+   "total_tokens": 304,
+   "completion_tokens": 88,
+   "prompt_tokens_details": null,
+   "completion_tokens_details": {
+    "reasoning_tokens": 66
+   }
+  },
+  "tag": "instruction",
+  "prompt": "输出严格 JSON：{\"city\": \"杭州\", \"days\": 3, \"budget\": 2000}，不要任何额外文字。"
+ },
+ {
+  "content": "```json\n{\n  \"location\": \"北京\",\n  \"date\": \"today\"\n}\n```",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 209,
+   "total_tokens": 483,
+   "completion_tokens": 274,
+   "prompt_tokens_details": null,
+   "completion_tokens_details": {
+    "reasoning_tokens": 251
+   }
+  },
+  "tag": "tool",
+  "prompt": "用户问：北京今天天气如何？你有 get_weather 工具。请给出你应该发起的工具调用参数。"
+ },
+ {
+  "content": "长上下文推理中，Transformer 需要缓存每个历史 token 的 Key、Value，显存占用随上下文长度近似线性增长。若按最大长度连续预留缓存，短请求会浪费大量空间，序列动态增长还会造成内存碎片，导致并发下降甚至 OOM。KV cache 分页借鉴虚拟内存，把缓存切成固定大小的页，通过页表映射到不连续的显存块，按需分配、追加和释放。它能减少碎片与预留浪费，提高显存利用率和并发能力，让系统处理更长上下文时更稳定，并降低显存不足带来的延迟。",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 207,
+   "total_tokens": 2669,
+   "completion_tokens": 2462,
+   "prompt_tokens_details": null,
+   "completion_tokens_details": {
+    "reasoning_tokens": 2351
+   }
+  },
+  "tag": "longform",
+  "prompt": "写一段 200 字左右的说明：为什么在长上下文场景下 KV cache 分页更重要。"
+ },
+ {
+  "content": "**解释**：Prefix caching（前缀缓存）是一种大模型推理优化技术：将提示词（prompt）开头相同部分的计算结果，尤其是 KV Cache（键值缓存）保存下来；后续请求若包含相同前缀，就直接复用这部分缓存，只计算新增的内容。\n\n**收益（一句话）**：它通过复用共享前缀的 KV Cache 减少重复计算，从而降低推理延迟和成本、提升处理吞吐量。",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 198,
+   "total_tokens": 553,
+   "completion_tokens": 355,
+   "prompt_tokens_details": null,
+   "completion_tokens_details": {
+    "reasoning_tokens": 271
+   }
+  },
+  "tag": "zh-en-mix",
+  "prompt": "解释 what is prefix caching，并用一句话说明它的收益。"
+ }
+]

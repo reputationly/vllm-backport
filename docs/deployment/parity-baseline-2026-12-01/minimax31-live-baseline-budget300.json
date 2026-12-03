@@ -1,0 +1,50 @@
+[
+ {
+  "case": "tool_choice_none",
+  "status": 200,
+  "finish_reason": "length",
+  "tool_calls": 0,
+  "content": "''",
+  "completion_tokens": 300
+ },
+ {
+  "case": "tool_choice_required",
+  "status": 200,
+  "finish_reason": "tool_calls",
+  "tool_calls": 1,
+  "content": "''",
+  "completion_tokens": 29
+ },
+ {
+  "case": "tool_choice_named",
+  "status": 200,
+  "finish_reason": "tool_calls",
+  "tool_calls": 1,
+  "content": "''",
+  "completion_tokens": 56
+ },
+ {
+  "case": "tools_auto",
+  "status": 200,
+  "finish_reason": "tool_calls",
+  "tool_calls": 1,
+  "content": "''",
+  "completion_tokens": 51
+ },
+ {
+  "case": "json_object",
+  "status": 200,
+  "finish_reason": "stop",
+  "tool_calls": 0,
+  "content": "'{\"v\": 391}'",
+  "completion_tokens": 74
+ },
+ {
+  "case": "stop_7",
+  "status": 200,
+  "finish_reason": "stop",
+  "tool_calls": 0,
+  "content": "'1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20'",
+  "completion_tokens": 96
+ }
+]

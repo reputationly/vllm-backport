@@ -1,0 +1,127 @@
+[
+ {
+  "tag": "think_default",
+  "ok": true,
+  "content": "前缀缓存是大模型推理时复用相同开头提示（前缀）已经计算好的内部状态（通常是 KV Cache），避免重复计算。这样可以显著降低首字延迟并节省算力，尤其适合重复使用长系统提示、模板或历史上下文的场景。",
+  "reasoning_len": 0,
+  "first_content": "'前缀缓存是大'",
+  "finish_reasons": [
+   "stop"
+  ],
+  "tool_calls": 0,
+  "chunks": 60,
+  "usage": {
+   "prompt_tokens": 62,
+   "total_tokens": 182,
+   "completion_tokens": 120,
+   "completion_tokens_details": {
+    "reasoning_tokens": 63
+   }
+  },
+  "ttft_s": 5.14,
+  "total_s": 5.649,
+  "content_head": "'前缀缓存是大模型推理时复用相同开头提示（前缀）已'",
+  "content_len": 99,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "no_think_effort_none",
+  "ok": true,
+  "content": "OK",
+  "reasoning_len": 0,
+  "first_content": "'OK'",
+  "finish_reasons": [
+   "stop"
+  ],
+  "tool_calls": 0,
+  "chunks": 4,
+  "usage": {
+   "prompt_tokens": 16,
+   "total_tokens": 18,
+   "completion_tokens": 2,
+   "completion_tokens_details": {
+    "reasoning_tokens": 0
+   }
+  },
+  "ttft_s": 1.78,
+  "total_s": 1.796,
+  "content_head": "'OK'",
+  "content_len": 2,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "answer_budget_32",
+  "ok": true,
+  "content": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,1",
+  "reasoning_len": 0,
+  "first_content": "'1,'",
+  "finish_reasons": [
+   "length"
+  ],
+  "tool_calls": 0,
+  "chunks": 315,
+  "usage": {
+   "prompt_tokens": 72,
+   "total_tokens": 1067,
+   "completion_tokens": 995,
+   "completion_tokens_details": {
+    "reasoning_tokens": 959
+   }
+  },
+  "ttft_s": 6.814,
+  "total_s": 6.97,
+  "content_head": "'1,2,3,4,5,6,7,8,9,10,11,'",
+  "content_len": 34,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "plain_short_budget",
+  "ok": true,
+  "content": "1,2,3,4,5,6,7,8,9,",
+  "reasoning_len": 0,
+  "first_content": "'1,'",
+  "finish_reasons": [
+   "length"
+  ],
+  "tool_calls": 0,
+  "chunks": 60,
+  "usage": {
+   "prompt_tokens": 66,
+   "total_tokens": 198,
+   "completion_tokens": 132,
+   "completion_tokens_details": {
+    "reasoning_tokens": 112
+   }
+  },
+  "ttft_s": 1.516,
+  "total_s": 1.598,
+  "content_head": "'1,2,3,4,5,6,7,8,9,'",
+  "content_len": 18,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "tool_required_stream",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 0,
+  "first_content": null,
+  "finish_reasons": [
+   "tool_calls"
+  ],
+  "tool_calls": 4,
+  "chunks": 17,
+  "usage": {
+   "prompt_tokens": 419,
+   "total_tokens": 474,
+   "completion_tokens": 55,
+   "completion_tokens_details": {
+    "reasoning_tokens": 28
+   }
+  },
+  "ttft_s": null,
+  "total_s": 4.19,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ }
+]

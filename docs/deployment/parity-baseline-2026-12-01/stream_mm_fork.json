@@ -1,0 +1,115 @@
+[
+ {
+  "tag": "think_default",
+  "ok": true,
+  "content": "前缀缓存是指把提示词中相同开头部分（公共前缀）的计算结果（如大模型的 KV Cache）保存下来，供后续请求直接复用。它可以减少重复计算、降低响应延迟并节省推理成本，常用于复用固定的系统提示词或多轮对话上下文。",
+  "reasoning_len": 0,
+  "first_content": "'前缀'",
+  "finish_reasons": [
+   "stop"
+  ],
+  "tool_calls": 0,
+  "chunks": 232,
+  "usage": {
+   "prompt_tokens": 195,
+   "total_tokens": 427,
+   "completion_tokens": 232,
+   "completion_tokens_details": {
+    "reasoning_tokens": 175
+   }
+  },
+  "ttft_s": 23.363,
+  "total_s": 30.296,
+  "content_head": "'前缀缓存是指把提示词中相同开头部分（公共前缀）的'",
+  "content_len": 105,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "no_think_effort_none",
+  "ok": false,
+  "content": "",
+  "reasoning_len": 0,
+  "first_content": null,
+  "finish_reasons": [],
+  "tool_calls": 0,
+  "chunks": 0,
+  "usage": null,
+  "ttft_s": null,
+  "err": "HTTPError: HTTP Error 400: Bad Request"
+ },
+ {
+  "tag": "answer_budget_32",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 0,
+  "first_content": null,
+  "finish_reasons": [
+   "length"
+  ],
+  "tool_calls": 0,
+  "chunks": 33,
+  "usage": {
+   "prompt_tokens": 203,
+   "total_tokens": 235,
+   "completion_tokens": 32,
+   "completion_tokens_details": {
+    "reasoning_tokens": 31
+   }
+  },
+  "ttft_s": null,
+  "total_s": 4.217,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "plain_short_budget",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 0,
+  "first_content": null,
+  "finish_reasons": [
+   "length"
+  ],
+  "tool_calls": 0,
+  "chunks": 17,
+  "usage": {
+   "prompt_tokens": 199,
+   "total_tokens": 215,
+   "completion_tokens": 16,
+   "completion_tokens_details": {
+    "reasoning_tokens": 15
+   }
+  },
+  "ttft_s": null,
+  "total_s": 2.131,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "tool_required_stream",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 0,
+  "first_content": null,
+  "finish_reasons": [
+   "tool_calls"
+  ],
+  "tool_calls": 2,
+  "chunks": 33,
+  "usage": {
+   "prompt_tokens": 416,
+   "total_tokens": 474,
+   "completion_tokens": 58,
+   "completion_tokens_details": {
+    "reasoning_tokens": 28
+   }
+  },
+  "ttft_s": null,
+  "total_s": 7.573,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ }
+]

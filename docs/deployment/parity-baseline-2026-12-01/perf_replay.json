@@ -1,0 +1,44 @@
+{
+ "model": "qwen3.8-flash-fp8",
+ "levels": [
+  {
+   "concurrency": 1,
+   "requests": 8,
+   "errors": 0,
+   "wall_s": 21.003,
+   "output_tokens_per_s": 17.71,
+   "ttft_mean": 1.8384,
+   "ttft_p50": 1.4613,
+   "tpot_mean": 0.0174,
+   "tpot_p50": 0.0173,
+   "total_mean": 2.6253,
+   "total_p50": 2.0014
+  },
+  {
+   "concurrency": 4,
+   "requests": 8,
+   "errors": 0,
+   "wall_s": 12.325,
+   "output_tokens_per_s": 28.97,
+   "ttft_mean": 3.3414,
+   "ttft_p50": 2.0455,
+   "tpot_mean": 0.0384,
+   "tpot_p50": 0.0366,
+   "total_mean": 4.8244,
+   "total_p50": 3.7677
+  },
+  {
+   "concurrency": 8,
+   "requests": 8,
+   "errors": 0,
+   "wall_s": 14.858,
+   "output_tokens_per_s": 24.57,
+   "ttft_mean": 11.2404,
+   "ttft_p50": 10.689,
+   "tpot_mean": 0.0294,
+   "tpot_p50": 0.0339,
+   "total_mean": 12.4813,
+   "total_p50": 12.2331
+  }
+ ]
+}

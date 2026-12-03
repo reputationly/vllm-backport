@@ -1,0 +1,152 @@
+[
+ {
+  "content": "设水池容量为 1。\n\n1. **两管每小时注水量：**\n   - 甲管：\\(\\frac{1}{6}\\)\n   - 乙管：\\(\\frac{1}{9}\\)\n\n2. **两管同时开 2 小时，共注入：**\n   \\[\n   2\\times\\left(\\frac{1}{6}+\\frac{1}{9}\\right)\n   =2\\times\\frac{5}{18}\n   =\\frac{5}{9}\n   \\]\n\n3. **此时池中剩余水量：**\n   \\[\n   1-\\frac{5}{9}=\\frac{4}{9}\n   \\]\n\n4. **关掉乙管后，甲管单独注满剩余部分所需时间：**\n   \\[\n   \\frac{4}{9}\\div\\frac{1}{6}\n   =\\frac{4}{9}\\times6\n   =\\frac{8}{3}\\text{小时}\n   \\]\n\n**答：甲管还需 \\(\\frac{8}{3}\\) 小时，即 2 小时 40 分钟注满水池。**",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 234,
+   "total_tokens": 793,
+   "completion_tokens": 559,
+   "completion_tokens_details": {
+    "reasoning_tokens": 336
+   }
+  },
+  "tag": "math",
+  "prompt": "一个水池有两个进水管，甲管单独 6 小时注满，乙管单独 9 小时注满。两管同时开 2 小时后关掉乙管，问甲管还需几小时注满？给出计算过程。"
+ },
+ {
+  "content": "",
+  "reasoning": "",
+  "finish_reason": "length",
+  "usage": {
+   "prompt_tokens": 223,
+   "total_tokens": 1123,
+   "completion_tokens": 900,
+   "completion_tokens_details": {
+    "reasoning_tokens": 899
+   }
+  },
+  "tag": "logic",
+  "prompt": "三个人 A/B/C 中恰有一人说真话。A 说：B 在说谎。B 说：C 在说谎。C 说：A 和 B 都在说谎。谁说真话？"
+ },
+ {
+  "content": "",
+  "reasoning": "",
+  "finish_reason": "length",
+  "usage": {
+   "prompt_tokens": 205,
+   "total_tokens": 1105,
+   "completion_tokens": 900,
+   "completion_tokens_details": {
+    "reasoning_tokens": 899
+   }
+  },
+  "tag": "code",
+  "prompt": "用 Python 实现二分查找，返回下标，找不到返回 -1，并说明边界条件。"
+ },
+ {
+  "content": "",
+  "reasoning": "",
+  "finish_reason": "length",
+  "usage": {
+   "prompt_tokens": 221,
+   "total_tokens": 1121,
+   "completion_tokens": 900,
+   "completion_tokens_details": {
+    "reasoning_tokens": 899
+   }
+  },
+  "tag": "refactor",
+  "prompt": "把下面这段代码改成更清晰的写法并解释原因：\nr=[]\nfor i in x:\n    if i%2==0:\n        r.append(i*i)"
+ },
+ {
+  "content": "The MoE layer routes tokens to the top-k experts and performs all-to-all communication between experts.",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 216,
+   "total_tokens": 521,
+   "completion_tokens": 305,
+   "completion_tokens_details": {
+    "reasoning_tokens": 282
+   }
+  },
+  "tag": "translation",
+  "prompt": "翻译成英文，保持术语准确：MoE 层把 token 路由到 top-k 专家，并在专家间做 all-to-all 通信。"
+ },
+ {
+  "content": "PagedAttention 将模型的 KV Cache 划分为固定大小的块，借鉴操作系统的虚拟内存分页机制，避免为每个请求预留连续显存。通过块表将逻辑块映射到任意物理块，并利用写时复制高效共享相同前缀的 KV Cache，从而减少显存浪费和碎片。配合针对分页 KV Cache 优化的 CUDA 内核，它能在显存有限时处理更多并发请求，显著提升大模型推理吞吐量。",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 198,
+   "total_tokens": 581,
+   "completion_tokens": 383,
+   "completion_tokens_details": {
+    "reasoning_tokens": 294
+   }
+  },
+  "tag": "summary",
+  "prompt": "用三句话总结 PagedAttention 的核心思想。"
+ },
+ {
+  "content": "{\"city\": \"杭州\", \"days\": 3, \"budget\": 2000}",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 216,
+   "total_tokens": 294,
+   "completion_tokens": 78,
+   "completion_tokens_details": {
+    "reasoning_tokens": 56
+   }
+  },
+  "tag": "instruction",
+  "prompt": "输出严格 JSON：{\"city\": \"杭州\", \"days\": 3, \"budget\": 2000}，不要任何额外文字。"
+ },
+ {
+  "content": "可发起如下工具调用，查询北京今天的天气：\n\n```json\n{\n  \"city\": \"北京\",\n  \"date\": \"today\"\n}\n```",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 209,
+   "total_tokens": 787,
+   "completion_tokens": 578,
+   "completion_tokens_details": {
+    "reasoning_tokens": 544
+   }
+  },
+  "tag": "tool",
+  "prompt": "用户问：北京今天天气如何？你有 get_weather 工具。请给出你应该发起的工具调用参数。"
+ },
+ {
+  "content": "长上下文场景中，KV Cache 会随序列长度和批大小快速膨胀，往往成为显存占用的主要部分。若采用连续分配，不同请求的生成长度和并发数持续变化，容易产生显存碎片；预留完整空间又会造成浪费，序列增长时还可能因无法扩容而 OOM。分页把 KV Cache 划分为固定大小的块，通过块表将逻辑位置映射到不连续的物理显存，实现按需分配和灵活复用，也便于共享前缀、调度多请求。因此，它能显著提高显存利用率与推理吞吐量，尤其适合长上下文、多并发场景。",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 207,
+   "total_tokens": 1056,
+   "completion_tokens": 849,
+   "completion_tokens_details": {
+    "reasoning_tokens": 730
+   }
+  },
+  "tag": "longform",
+  "prompt": "写一段 200 字左右的说明：为什么在长上下文场景下 KV cache 分页更重要。"
+ },
+ {
+  "content": "**Prefix caching（前缀缓存）**：在大模型推理时，将已处理过的提示词前缀对应的 KV（键/值）缓存保存下来；后续请求若具有相同的 Token 前缀，就能直接复用已计算的中间结果，而不必从头重新计算。\n\n**收益（一句话）**：通过复用重复前缀的计算，Prefix caching 能显著降低推理延迟和计算成本，并提高吞吐量。",
+  "reasoning": "",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 198,
+   "total_tokens": 586,
+   "completion_tokens": 388,
+   "completion_tokens_details": {
+    "reasoning_tokens": 308
+   }
+  },
+  "tag": "zh-en-mix",
+  "prompt": "解释 what is prefix caching，并用一句话说明它的收益。"
+ }
+]
