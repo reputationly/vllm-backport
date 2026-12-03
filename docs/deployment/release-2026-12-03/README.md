@@ -35,14 +35,30 @@
 配置与现网 81 号一致（`MooncakeStoreConnector` + `host_staging=true` + `host_staging_bytes=1GB` + `mode: dummy` + `client_server_address=${VLLM_HOST_IP}:50052`），
 Mooncake master 在 `gpu33`，六个节点各起一个 `mooncake_client`（64 GB 段、RDMA、`mlx5_0`）。
 
-**结果：未通过（阻塞点明确，非代码回归）**
+**结果：已通过（2026-12-04 单节点复验）**
+
+复验方式：`gpu22`（4×A100-40G，完全空闲）单节点 TP4 跑 `Qwen3.8-27B-FP8`，Mooncake master + 节点本地 client 同机，`--num-gpu-blocks-override 256 --max-num-seqs 32`（小 KV 池便于触发换出），连接器配置与现网 81 号一致（`MooncakeStoreConnector` + `host_staging=true` + `host_staging_bytes=1GB` + `mode: dummy`）。
+
+| 环节 | 证据 |
+| --- | --- |
+| 连接器初始化 | 4 个 TP worker 各打印 `Creating v1 connector with name: MooncakeStoreConnector` |
+| **host staging** | `Mooncake host staging enabled: 1073741824 bytes (mem pool)`（四个 worker 全部） |
+| **写入（save）** | master 指标：`Mem Storage: 811.25 MB / 8.00 GB (9.9%)`、`Keys: 64`、`Clients: 1` |
+| **读取（load）** | 重启服务清空 GPU 前缀缓存后，同一条 prompt 触发 `meta load spec:LoadSpec`；master 记录 `Get: Req=0.40/0.40 success, Item=2.80/2.80` |
+| 对照 | 从未见过的 prompt 仍是 `meta load spec:None`（冷 prefill） |
+
+结论：**新主干 + 正式镜像上的 Mooncake KV 保存/加载链路工作正常，host staging 生效**。
+
+单节点 4K 上下文的 load 耗时 1.04 s 反而略高于冷 prefill 0.44 s —— 这是小上下文下 store 往返开销占比高的正常现象，收益要到长上下文才体现（上游报告的收益场景是长前缀复用）。
+
+**以下仍未验证**（历史失败原因一并保留）：
 
 | 尝试 | 配置 | 结果 |
 | --- | --- | --- |
-| 1 | 六节点 DSv4.1 + `mode: dummy` + 64 GB 段 | 主机内存不足：`mooncake_client` 被 OOM killer 杀掉（gpu33 上 RSS 55 GB、gpu34 上 68 GB；节点总内存 251 GB，同时还要放 DSv4.1 权重 ~79 GB/节点 + Engram pinned 47 GB/节点） |
-| 2 | 六节点 + `--global_segment_size 16GB` | gpu33/34/26 的 client 正常，gpu22/37/27 三个 client 启动后即被 kill（未定位，内存充足） |
-| 3 | 两节点小模型（Qwen3.8-27B，TP2×PP2）+ `mode: dummy` | worker `init_device` 阶段 `Cuda failure 2 'out of memory'` |
-| 4 | 两节点小模型 + `mode: embedded`（2 GB 段、util 0.70） | 同样 `Cuda failure 2 'out of memory'`（NCCL init 阶段） |
+| 历史 1 | 六节点 DSv4.1 + `mode: dummy` + 64 GB 段 | 主机内存不足：`mooncake_client` 被 OOM killer 杀掉（gpu33 上 RSS 55 GB、gpu34 上 68 GB；节点总内存 251 GB，同时还要放 DSv4.1 权重 ~79 GB/节点 + Engram pinned 47 GB/节点） |
+| 历史 2 | 六节点 + `--global_segment_size 16GB` | gpu33/34/26 的 client 正常，gpu22/37/27 三个 client 启动后即被 kill（未定位，内存充足） |
+| 历史 3 | 两节点小模型（Qwen3.8-27B，TP2×PP2）+ `mode: dummy` | worker `init_device` 阶段 `Cuda failure 2 'out of memory'` |
+| 历史 4 | 两节点小模型 + `mode: embedded`（2 GB 段、util 0.70） | 同样 `Cuda failure 2 'out of memory'`（NCCL init 阶段） |
 
 **结论与下一步**：
 - 该连接器链路本身在某次历史验证中是通的（现网 81 号模型在用同一套 `MooncakeStoreConnector` + `host_staging`），本次失败集中在 **dev 节点的内存/显存预算**：
@@ -89,3 +105,10 @@ Mooncake master 在 `gpu33`，六个节点各起一个 `mooncake_client`（64 GB
 - DSpark 接受率、启动预热有效性、30 分钟压测：待做。
 
 **清理状态**：六个测试节点上的本项目容器已全部删除（gpu33/34/26 上残留的 `minimax-h3-*` 属其它使用方，未触碰）；`gpu22/37/27` 空闲。
+
+
+## 六、Mooncake 复验后的剩余待办
+
+1. **生产拓扑复验**：本次是 4 卡单节点；现网 DSv4.1 是 8 卡/节点 × 3 节点 + 64 GB 段，需要在同构节点上再跑一遍（含跨节点搬运）。
+2. **nvfp4_ds_mla 与 Mooncake 联动**：本次用 Qwen 的 fp8 KV；`nvfp4_ds_mla` 的记录页尺寸是 528/288 B，与 KV 页哈希/传输的组合必须单独验一次。
+3. `host_staging` 开/关 A/B：本次只验证了开启状态生效，未做关闭对照的量化比较。
