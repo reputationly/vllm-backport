@@ -64,3 +64,50 @@
 所以 #82 的前提（"FA2 对多 token verify query 不能切 KV"）**不适用于我们的 DSv4.1 + DSpark**。该补丁保留价值仅在于未来给"draft 用 FA2"的模型（dense attention + EAGLE 类）用，对当前三个模型是 no-op。
 
 结论修正：**A100 侧目前没有"低风险可摘即得"的加速项** —— 唯一剩下的是 (a) `nvfp4_ds_mla` 换容量、和 (b) 修 #66497 native route 挂死之后的 kernel 收益。前者不需要动内核，后者需要内核级调试。
+
+
+## 6. `nvfp4_ds_mla` KV 实测结果（2026-12-03，fork 线）
+
+### 6.1 为什么只在 fork 线上做
+
+我们 master（09-10 base）里 DSv4.1 的 KV 记录**只有 584 B 一种**（`deepseek_v4_1/common/ops/fused_compress_quant_cache.py:250`
+硬断言 `shape[-1] == 584`），而 528 B MXFP8 / 288 B NVFP4 记录是上游 4 个提交带进来的
+（`e6eb0d120c`、`d6a1677d55`、`f8460ef236`、`896a423240`）：fork 的同一文件 818 行 vs 我们 386 行。
+`nvfp4_ds_mla` 在我们 master 里只被 `flashmla_sparse`（注释写明 SM100 only）和 csrc
+`nvfp4_ds_mla_cache_kernels.cu` 使用，A100 Triton 路线不认。
+
+因此**在我们 master 上加它 = 连带移植整套 V4.1 KV 记录格式 + SM80 FP4 解码内核 + 前缓/Mooncake 页尺寸**，
+不属于「摘一条优化」的量级。fork 线已有全部前置条件，只需要一个参数。
+
+### 6.2 实测（fork 线镜像，24 卡 TP8×PP3，现网 81 号参数，`VLLM_DSV41_SM80_TRITON=1`）
+
+启动日志确认走的是我们那条 Triton 路线：
+
+```
+Using DeepSeek's nvfp4_ds_mla KV cache format.
+attention | TRITON_MLA_SPARSE_DSV41 [kv_cache=nvfp4_ds_mla]
+```
+
+| dtype | Available KV memory | **GPU KV cache size** | 1M 请求并发 | c1 tok/s | c1 TPOT p50 | c4 tok/s | c4 TPOT p50 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `fp8`（基线） | 21.86 GiB | **1,533,549 tokens** | 1.46x | 38.47 | 21.7 ms | 59.37 | 59.0 ms |
+| `nvfp4_ds_mla` | 21.86 GiB | **2,128,024 tokens** | 2.03x | 39.25 | 21.8 ms | 61.82 | 60.1 ms |
+| 变化 | — | **+38.8%** | +39% | +2% | 持平 | +4% | 持平 |
+
+同会话前后两次测量，排除冷热差异。上游在 8×A100 TP8 上给的是 +44%（4.72M→6.80M），我们这套 24 卡 PP3 配置是 +38.8%，同量级。
+
+### 6.3 正确性
+
+- **接口契约**：5 项与 fp8 完全一致（前导空行、`effort=none`、两个 budget 用例、`tool_calls`）。
+- **智力**（10 题，贪心解码）：均值相似度 0.604（fp8 基线对现网是 0.700），无空答空转、无失控重复；
+  唯一形状异常是 `tool` 题**思考过长吃满 2500 预算**导致 content 为空 —— 该题在 fp8 下也很不稳定
+  （两次跑 reasoning 分别 4233 / 5688 字符），并非 nvfp4 独有。
+- **未做**：GSM8K/评测集级别的精度对照（上游声称 nvfp4 记录 GSM8K 0.99）。FP4 量化 KV 必然改变数值，
+  上生产前应补一次基准评测。
+
+### 6.4 结论与建议
+
+1. **容量收益真实且可观**：同显存下 KV +38.8%，1M 请求并发从 1.46x 提到 2.03x，性能无退化。
+2. **只在 fork 线可得**；我们 master 线要拿到，得先移植 V4.1 KV 记录格式（多天工程）。
+3. **上生产前必须补精度评测**（GSM8K 或你们的评测集），并验证与 Mooncake KV 传输、前缀缓存的兼容
+   —— 本次服务没启用 KV 连接器（记录页尺寸从 584 B 变成 528/288 B，Mooncake 两端需同镜像）。
