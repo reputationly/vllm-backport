@@ -102,3 +102,25 @@ python3 -m vllm.entrypoints.openai.api_server \
 - **没有视觉能力**（纯文本 MoE，config 无 vision 字段）。
 - 长上下文 **prefill 比同级模型慢约 10%**（权重是 m3.1 的近 2 倍 + INT8 反量化开销），decode 更快。
 - 思考模式可能耗尽 `max_tokens` 导致空答 → 客户端设 `max_tokens ≥ 2048` 或 `enable_thinking=false`。
+
+## 7. 交付验收记录（2026-12-01 实测）
+
+节点：gpu49(head) + gpu48 + gpu55 + gpu46，16 卡，ray 端口 6760，服务端口 19600。
+
+```
+startup=1
+GPU KV cache size: 2,389,241 tokens（1M 上下文并发 2.28×）
+Using TRITON Int8 MoE backend
+http=200
+```
+
+冒烟 4/4：
+
+| 问题 | 输出 |
+|---|---|
+| `13 * 17` | `221` ✅ |
+| `2+2` | `4` ✅ |
+| 中国的首都 | `北京` ✅ |
+| Capital of Japan | `Tokyo.` ✅ |
+
+22 题客观集历史成绩：**18/22**（见复盘 §15）。
