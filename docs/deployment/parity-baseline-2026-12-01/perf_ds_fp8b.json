@@ -1,0 +1,31 @@
+{
+ "model": "deepseek-v4-1-flash",
+ "levels": [
+  {
+   "concurrency": 1,
+   "requests": 8,
+   "errors": 0,
+   "wall_s": 16.999,
+   "output_tokens_per_s": 38.47,
+   "ttft_mean": 0.3715,
+   "ttft_p50": 0.321,
+   "tpot_mean": 0.0218,
+   "tpot_p50": 0.0217,
+   "total_mean": 2.1247,
+   "total_p50": 2.078
+  },
+  {
+   "concurrency": 4,
+   "requests": 8,
+   "errors": 0,
+   "wall_s": 12.263,
+   "output_tokens_per_s": 59.37,
+   "ttft_mean": 0.4723,
+   "ttft_p50": 0.3566,
+   "tpot_mean": 0.0572,
+   "tpot_p50": 0.059,
+   "total_mean": 5.6068,
+   "total_p50": 5.0799
+  }
+ ]
+}

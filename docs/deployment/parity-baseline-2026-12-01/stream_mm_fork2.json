@@ -1,0 +1,115 @@
+[
+ {
+  "tag": "think_default",
+  "ok": true,
+  "content": "前缀缓存是一种把提示词开头相同部分（如系统提示、长文档）的计算结果保存下来的技术，后续请求只需计算新增内容。命中缓存时，它能跳过重复计算，从而降低响应延迟并节省 GPU 资源。",
+  "reasoning_len": 0,
+  "first_content": "'前缀'",
+  "finish_reasons": [
+   "stop"
+  ],
+  "tool_calls": 0,
+  "chunks": 208,
+  "usage": {
+   "prompt_tokens": 195,
+   "total_tokens": 403,
+   "completion_tokens": 208,
+   "completion_tokens_details": {
+    "reasoning_tokens": 160
+   }
+  },
+  "ttft_s": 2.931,
+  "total_s": 3.576,
+  "content_head": "'前缀缓存是一种把提示词开头相同部分（如系统提示、'",
+  "content_len": 88,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "no_think_effort_none",
+  "ok": false,
+  "content": "",
+  "reasoning_len": 0,
+  "first_content": null,
+  "finish_reasons": [],
+  "tool_calls": 0,
+  "chunks": 0,
+  "usage": null,
+  "ttft_s": null,
+  "err": "HTTPError: HTTP Error 400: Bad Request"
+ },
+ {
+  "tag": "answer_budget_32",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 0,
+  "first_content": null,
+  "finish_reasons": [
+   "length"
+  ],
+  "tool_calls": 0,
+  "chunks": 33,
+  "usage": {
+   "prompt_tokens": 203,
+   "total_tokens": 235,
+   "completion_tokens": 32,
+   "completion_tokens_details": {
+    "reasoning_tokens": 31
+   }
+  },
+  "ttft_s": null,
+  "total_s": 0.735,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "plain_short_budget",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 0,
+  "first_content": null,
+  "finish_reasons": [
+   "length"
+  ],
+  "tool_calls": 0,
+  "chunks": 17,
+  "usage": {
+   "prompt_tokens": 199,
+   "total_tokens": 215,
+   "completion_tokens": 16,
+   "completion_tokens_details": {
+    "reasoning_tokens": 15
+   }
+  },
+  "ttft_s": null,
+  "total_s": 0.489,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "tool_required_stream",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 0,
+  "first_content": null,
+  "finish_reasons": [
+   "tool_calls"
+  ],
+  "tool_calls": 2,
+  "chunks": 21,
+  "usage": {
+   "prompt_tokens": 416,
+   "total_tokens": 462,
+   "completion_tokens": 46,
+   "completion_tokens_details": {
+    "reasoning_tokens": 16
+   }
+  },
+  "ttft_s": null,
+  "total_s": 0.909,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ }
+]

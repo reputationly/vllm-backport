@@ -1,0 +1,147 @@
+[
+ {
+  "tag": "think_default",
+  "ok": true,
+  "content": "前缀缓存是一种把已计算过的公共输入前缀及其中间状态（如大模型中的 KV Cache）保存下来的技术。后续请求若带有相同前缀，就能直接复用这些缓存，避免重复计算，从而降低延迟并提升吞吐。",
+  "reasoning_len": 246,
+  "first_content": "'前缀缓存'",
+  "finish_reasons": [
+   "stop"
+  ],
+  "tool_calls": 0,
+  "chunks": 69,
+  "usage": {
+   "prompt_tokens": 39,
+   "total_tokens": 216,
+   "completion_tokens": 177,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "created_cache_tokens": 0
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 126
+   }
+  },
+  "ttft_s": 1.519,
+  "total_s": 1.816,
+  "content_head": "'前缀缓存是一种把已计算过的公共输入前缀及其中间状'",
+  "content_len": 92,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "no_think_effort_none",
+  "ok": true,
+  "content": "OK",
+  "reasoning_len": 0,
+  "first_content": "'OK'",
+  "finish_reasons": [
+   "stop"
+  ],
+  "tool_calls": 0,
+  "chunks": 4,
+  "usage": {
+   "prompt_tokens": 8,
+   "total_tokens": 10,
+   "completion_tokens": 2,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "created_cache_tokens": 0
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0
+   }
+  },
+  "ttft_s": 0.467,
+  "total_s": 0.496,
+  "content_head": "'OK'",
+  "content_len": 2,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "answer_budget_32",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 79,
+  "first_content": null,
+  "finish_reasons": [
+   "length"
+  ],
+  "tool_calls": 0,
+  "chunks": 9,
+  "usage": {
+   "prompt_tokens": 49,
+   "total_tokens": 81,
+   "completion_tokens": 32,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "created_cache_tokens": 0
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 32
+   }
+  },
+  "ttft_s": null,
+  "total_s": 0.443,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "plain_short_budget",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 47,
+  "first_content": null,
+  "finish_reasons": [
+   "length"
+  ],
+  "tool_calls": 0,
+  "chunks": 7,
+  "usage": {
+   "prompt_tokens": 44,
+   "total_tokens": 60,
+   "completion_tokens": 16,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "created_cache_tokens": 0
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 16
+   }
+  },
+  "ttft_s": null,
+  "total_s": 0.414,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "tool_required_stream",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 65,
+  "first_content": null,
+  "finish_reasons": [
+   "tool_calls"
+  ],
+  "tool_calls": 3,
+  "chunks": 10,
+  "usage": {
+   "prompt_tokens": 286,
+   "total_tokens": 340,
+   "completion_tokens": 54,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "created_cache_tokens": 256
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 14
+   }
+  },
+  "ttft_s": null,
+  "total_s": 1.432,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ }
+]
