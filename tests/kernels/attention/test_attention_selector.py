@@ -16,6 +16,7 @@ from vllm.config import (
 )
 from vllm.platforms import current_platform
 from vllm.platforms.cpu import CpuPlatform
+from vllm.platforms.cuda import _sm8x_spec_decode_prefers_flashinfer
 from vllm.platforms.interface import DeviceCapability
 
 if current_platform.is_cuda():
@@ -808,3 +809,34 @@ def test_fa4_hd256_impl_selection(attn_type, sliding_window, expected):
         )
     assert impl.vllm_flash_attn_version == expected
     assert impl.fa4_hd256 == (expected == 4)
+
+
+# FlashAttention-2 cannot split the KV sequence for the multi-token verification
+# queries speculative decoding issues, so on SM8x its per-step cost grows with
+# context length; FlashInfer can, so the CUDA selector prefers it there.
+class _MajorCapability:
+    def __init__(self, major: int) -> None:
+        self.major = major
+
+
+@pytest.mark.parametrize(
+    "capability,spec_decode,use_non_causal,has_flashinfer,expected",
+    [
+        (_MajorCapability(8), True, False, True, True),
+        (_MajorCapability(8), True, False, False, False),
+        (_MajorCapability(8), False, False, True, False),
+        (_MajorCapability(8), True, True, True, False),
+        (_MajorCapability(9), True, False, True, False),
+        (_MajorCapability(7), True, False, True, False),
+        (None, True, False, True, False),
+    ],
+)
+def test_sm8x_spec_decode_prefers_flashinfer(
+    capability, spec_decode, use_non_causal, has_flashinfer, expected
+):
+    assert (
+        _sm8x_spec_decode_prefers_flashinfer(
+            capability, use_non_causal, spec_decode, has_flashinfer
+        )
+        is expected
+    )

@@ -219,6 +219,33 @@ def _get_wsl_kernel_version() -> tuple[int, ...] | None:
         return None
 
 
+
+def _sm8x_spec_decode_prefers_flashinfer(
+    device_capability, use_non_causal: bool, spec_decode_on: bool, has_flashinfer: bool
+) -> bool:
+    """Pure decision used by the CUDA attention-backend selector."""
+    return (
+        device_capability is not None
+        and device_capability.major == 8
+        and not use_non_causal
+        and spec_decode_on
+        and has_flashinfer
+    )
+
+
+def _spec_decode_enabled() -> bool:
+    from vllm.config import get_current_vllm_config_or_none
+
+    vllm_config = get_current_vllm_config_or_none()
+    return vllm_config is not None and vllm_config.speculative_config is not None
+
+
+def _flashinfer_available() -> bool:
+    from vllm.utils.flashinfer import has_flashinfer
+
+    return has_flashinfer()
+
+
 class CudaPlatformBase(Platform):
     _enum = PlatformEnum.CUDA
     device_name: str = "cuda"
@@ -505,6 +532,33 @@ class CudaPlatformBase(Platform):
             valid_backends_priorities,
             key=lambda candidate: candidate.priority,
         )
+        # SM8x + spec decode: FlashInfer can split the KV sequence for the
+        # multi-token verification queries spec decode issues, FA2 cannot, so
+        # FA2's step cost grows with context length. Prefer FlashInfer when it
+        # is valid and the user did not pin a backend.
+        if (
+            _sm8x_spec_decode_prefers_flashinfer(
+                device_capability,
+                attn_selector_config.use_non_causal,
+                _spec_decode_enabled(),
+                _flashinfer_available(),
+            )
+            and selected_candidate.backend != AttentionBackendEnum.FLASHINFER
+        ):
+            flashinfer_candidate = next(
+                (
+                    c
+                    for c in valid_backends_priorities
+                    if c.backend == AttentionBackendEnum.FLASHINFER
+                ),
+                None,
+            )
+            if flashinfer_candidate is not None:
+                logger.info_once(
+                    "Speculative decoding on SM8x: preferring FLASHINFER over %s.",
+                    selected_candidate.backend.name,
+                )
+                selected_candidate = flashinfer_candidate
         selected_backend_class = selected_candidate.backend_class
         selected_backend = selected_candidate.backend
         selected_priority = selected_candidate.priority
