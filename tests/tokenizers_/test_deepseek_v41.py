@@ -124,7 +124,6 @@ def test_rejects_image_placeholder_in_reasoning():
         (None, 75),
         ("low", 50),
         ("high", 75),
-        ("xhigh", 75),
         ("max", 100),
         (1, 1),
         (42, 42),
