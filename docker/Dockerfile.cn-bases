@@ -1,0 +1,157 @@
+# 把 docker/Dockerfile 的两个上游基座改造成"境内可用"版本。
+#
+# 背景:gpu4x 节点在隔离网内,实测下列域名**完全不通**,
+# 而 docker/Dockerfile 的构建过程会用到它们:
+#   repo.almalinux.org          (manylinux 基座里的 dnf 源)
+#   mirrors.fedoraproject.org   (EPEL metalink,ccache 来自 EPEL)
+#   bootstrap.pypa.io           (get-pip.py)
+# 另外这两个通但极慢:
+#   ports.ubuntu.com            58KB/s  -> mirrors.aliyun.com/ubuntu-ports 477KB/s(8x)
+#   ppa.launchpad.net           8KB/s
+#
+# 其中 GET_PIP_URL / DEADSNAKES_MIRROR_URL / PIP_INDEX_URL 都有现成的
+# build-arg 可以覆盖(见 build_base_aarch64.sh),但 dnf 源和 apt 源写在
+# 基座镜像里面,没有 build-arg 能改 —— 所以在这里派生两个薄层。
+#
+# 用法(在 aarch64 节点上,两个 target 各 build 一次):
+#   docker build -f docker/Dockerfile.cn-bases --target builder-cn \
+#     --build-arg UPSTREAM_BUILDER=<manylinuxaarch64-builder 的本地/镜像源地址> \
+#     -t local/manylinuxaarch64-builder:cuda13.0-cn .
+#   docker build -f docker/Dockerfile.cn-bases --target runtime-cn \
+#     --build-arg UPSTREAM_RUNTIME=<nvidia/cuda:13.0.3-base-ubuntu24.04 的地址> \
+#     -t local/nvidia-cuda:13.0.3-base-ubuntu24.04-cn .
+# 然后把这两个 tag 作为 BUILD_BASE_IMAGE / FINAL_BASE_IMAGE 传给
+# build_base_aarch64.sh。
+
+ARG UPSTREAM_BUILDER=pytorch/manylinuxaarch64-builder:cuda13.0-b8b5f17a7d9ccfc25bbc5cf17b3fcea12964a042
+ARG UPSTREAM_RUNTIME=nvidia/cuda:13.0.3-base-ubuntu24.04
+
+# ---------------------------------------------------------------------------
+# BUILD_BASE_IMAGE:AlmaLinux 8 的 dnf 源换成阿里云
+# ---------------------------------------------------------------------------
+FROM ${UPSTREAM_BUILDER} AS builder-cn
+
+# 全部用单引号,避免 $releasever / $basearch 被 shell 吃掉 —— 它们必须原样
+# 留在 repo 文件里由 dnf 自己展开。almalinux.repo 里本来就有一行注释掉的
+# baseurl,阿里云的目录结构与 repo.almalinux.org 一一对应,所以只换主机名。
+RUN set -eux; \
+    sed -i 's|^mirrorlist=|#mirrorlist=|' /etc/yum.repos.d/almalinux*.repo; \
+    sed -i 's|^# baseurl=https://repo.almalinux.org/almalinux/|baseurl=https://mirrors.aliyun.com/almalinux/|' \
+        /etc/yum.repos.d/almalinux*.repo; \
+    # EPEL 用的是 metalink(指向 mirrors.fedoraproject.org,不通),而它自带的
+    # #baseurl 只是占位的 download.example。仅注掉 metalink 还不够 ——
+    # [epel] 仍然 enabled=1 却没有任何可用 baseurl,dnf 会直接报
+    # "Cannot find a valid baseurl for repo: epel"。所以把自带的 epel*
+    # 全部停用,另写一个干净的 repo 文件,arch 写死 aarch64
+    # (本文件只服务 arm64 构建)。gpgcheck 保留,沿用镜像里已有的公钥。
+    sed -i -e 's|^metalink=|#metalink=|' -e 's|^enabled=1|enabled=0|' \
+        /etc/yum.repos.d/epel*.repo; \
+    printf '%s\n' \
+      '[epel-aliyun]' \
+      'name=EPEL 8 - aarch64 (aliyun mirror)' \
+      'baseurl=https://mirrors.aliyun.com/epel/8/Everything/aarch64/' \
+      'enabled=1' \
+      'gpgcheck=1' \
+      'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-EPEL-8' \
+      > /etc/yum.repos.d/epel-aliyun.repo; \
+    dnf clean all; \
+    # 立刻建缓存:换源写错了要在这里炸,而不是等主构建跑到 #10 才炸。
+    dnf makecache; \
+    dnf -y install --setopt=install_weak_deps=False ccache && dnf clean all
+
+# wheelhouse:兜住"镜像源里没有、只在 GitHub Releases 上"的 wheel。
+#
+# requirements/cuda.txt 里的 --extra-index-url https://flashinfer.ai/whl/
+# 指向的其实是 GitHub Release 资产,例如
+#   flashinfer_cubin-0.6.18.post1-py3-none-any.whl  (1.5 GB)
+# 而 github.com 的 https 在隔离网内不通,阿里云 PyPI 镜像又只同步到
+# flashinfer-cubin 0.6.13(缺这个 pin)。所以换镜像源解决不了,
+# 只能由有外网的机器下载后放进 docker/cn/wheelhouse/,在这里烘进基座。
+#
+# uv 的 --find-links 支持 UV_FIND_LINKS 环境变量(已在镜像里 uv 上确认),
+# 而 docker/Dockerfile 的 base 阶段就是 FROM 本镜像,所以 ENV 会被继承 ——
+# 不需要改 vllm 的 Dockerfile,也不需要在构建期起 HTTP 服务。
+COPY docker/cn/wheelhouse/ /opt/wheelhouse/
+ENV UV_FIND_LINKS=/opt/wheelhouse
+# uv 的分发缓存锁超时默认 300s。docker/Dockerfile 里 base 阶段与运行时侧的
+# vllm-base 阶段会**并行**执行,而两者共享同一个
+# `--mount=type=cache,target=/opt/uv/cache`,于是一边下大包持锁、另一边 300s
+# 等不到就报 "Failed to acquire lock on the distribution cache"。
+# 在慢网络下这几乎必然发生,所以把超时抬高。
+# (另一个更彻底的办法是分两趟构建,先 --target base,见
+#  docker/build_base_aarch64.sh 的 BUILD_TARGET。)
+ENV UV_LOCK_TIMEOUT=1800
+
+
+# ---------------------------------------------------------------------------
+# FINAL_BASE_IMAGE:Ubuntu noble 的 apt 源换成阿里云 ubuntu-ports
+# ---------------------------------------------------------------------------
+FROM ${UPSTREAM_RUNTIME} AS runtime-cn
+
+# noble 用 deb822 格式的 /etc/apt/sources.list.d/ubuntu.sources,
+# 里面两段(noble/noble-updates/noble-backports 与 noble-security)
+# 的 URIs 都是 http://ports.ubuntu.com/ubuntu-ports/。
+RUN set -eux; \
+    sed -i 's|http://ports.ubuntu.com/ubuntu-ports|https://mirrors.aliyun.com/ubuntu-ports|g' \
+        /etc/apt/sources.list.d/ubuntu.sources; \
+    apt-get update -y; \
+    rm -rf /var/lib/apt/lists/*
+
+# pypi.org 在隔离网内不通,而 docker/Dockerfile 的 vllm-runtime-base 阶段有
+# 裸的 `RUN python3 -m pip install uv` —— 那一步没有 PIP_INDEX_URL 这个 ARG
+# 可传(该 ARG 只在 vllm-base 等阶段声明),裸 pip 会去 pypi.org 然后报
+# "No matching distribution found for uv"。
+#
+# 所以把索引写成基座的 ENV:pip 和 uv 都读各自的 *_INDEX_URL 环境变量,
+# 而 Docker 里同名时 ENV 优先于 ARG,所以这对显式传参的阶段也是安全的。
+# 副作用:索引地址会留在最终镜像里 —— 对隔离网内的机器反而是想要的
+# (容器里 pip 直接可用),但这意味着该镜像不适合发到公网。
+ENV PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ENV UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+
+# wheelhouse 在这里也要放一份:docker/Dockerfile 除了在 base 阶段
+# (FROM BUILD_BASE_IMAGE)装依赖,还会在运行时侧的 vllm-base 阶段
+# (FROM FINAL_BASE_IMAGE)再把 requirements/cuda.txt 装进系统 Python。
+# 那一步同样会去 GitHub 取 flashinfer,只在 builder-cn 里放不够。
+#
+# 代价:最终镜像会多带这些 wheel(约 1.5GB)。因为 flashinfer-cubin
+# 本身安装后也是这个量级,等于重复一份。想省掉的话可以改成让
+# UV_FIND_LINKS 指向宿主机上的 HTTP 服务,但那会让构建依赖一个常驻进程。
+COPY docker/cn/wheelhouse/ /opt/wheelhouse/
+ENV UV_FIND_LINKS=/opt/wheelhouse
+# uv 的分发缓存锁超时默认 300s。docker/Dockerfile 里 base 阶段与运行时侧的
+# vllm-base 阶段会**并行**执行,而两者共享同一个
+# `--mount=type=cache,target=/opt/uv/cache`,于是一边下大包持锁、另一边 300s
+# 等不到就报 "Failed to acquire lock on the distribution cache"。
+# 在慢网络下这几乎必然发生,所以把超时抬高。
+# (另一个更彻底的办法是分两趟构建,先 --target base,见
+#  docker/build_base_aarch64.sh 的 BUILD_TARGET。)
+ENV UV_LOCK_TIMEOUT=1800
+
+
+# get-pip.py 的替身。
+#
+# Dockerfile 的 vllm-runtime-base 阶段固定执行
+#   curl -sS ${GET_PIP_URL} | python3.12
+# 而:
+#   - bootstrap.pypa.io 在隔离网内不通;
+#   - 唯一能拉到的 mirrors.aliyun.com/pypi/get-pip.py 是旧版,内嵌的 pip
+#     还 import distutils,Python 3.12 已经删掉该模块,跑起来直接
+#     ModuleNotFoundError: No module named 'distutils';
+#   - Ubuntu 把 ensurepip 的 _bundled wheel 剥掉了,ensurepip 这条也走不通。
+# 所以放一个本地脚本,内容是"用 apt 装 python3-pip"(noble 的 python3-pip
+# 正是给 3.12 的,实测装出 pip 24.0 / python 3.12)。配合
+#   GET_PIP_URL=file:///opt/get-pip-cn.py
+# 使用 —— curl 支持 file://,那一步的语义(执行完 python3 -m pip 可用)
+# 保持不变。之后 Dockerfile 自己还会从阿里云 PyPI 源把 pip 升级上去。
+RUN set -eux; \
+    printf '%s\n' \
+      'import subprocess' \
+      'subprocess.check_call(' \
+      '    "apt-get update -y && apt-get install -y --no-install-recommends python3-pip",' \
+      '    shell=True,' \
+      ')' \
+      > /opt/get-pip-cn.py; \
+    # 这一层里还没有 python3(nvidia/cuda 基座不带),所以只做存在性检查,
+    # 语法在真正被执行的那一步才生效。
+    test -s /opt/get-pip-cn.py
