@@ -139,3 +139,40 @@ def is_ampere() -> bool:
 - 重放分支：`sync/fork-tip-replay`（远端 tip `a7628668a8`，fork tip + 18 个提交）
 - 部署镜像：`swr…/vllm-backport:fork-replay-mc-20261203`（digest `de537e3a…`，含 mooncake 0.3.14 + lmcache 0.5.9）
 - 探针脚本：`docs/deployment/tools/{stream_probe,perf_probe,intel_probe}.py`
+
+
+## 8. 现网有没有这个配置？——没有，而且不需要
+
+查现网模型 81（`deepseek-v4-1-flash`）的 `model.env`（19 项）与运行中容器的实际 env：
+
+| 变量 | 现网 |
+| --- | --- |
+| `VLLM_DSV41_SM80_TRITON` | **未设置**（容器 env 里也没有） |
+| `NCCL_IB_HCA` | 未设置 |
+
+原因是**现网镜像（我们 master 线）里根本没有 fork 那条原生内核路线**：
+
+- 我们 master 的 `vllm/models/deepseek_v4_1/nvidia/model.py:128-138`：SM8x 上**无条件**走
+  `vllm/models/deepseek_v4_1/ampere/ampere_sparse.py`（`DeepseekV41AmpereMLAAttention`，Triton sparse-MLA），
+  没有原生内核选项，也没有任何开关；
+- `VLLM_DSV41_SM80_TRITON` 这个变量在 master 里**不存在**（`git grep` 零命中），是 fork 独有；
+- fork 则在同一位置提供两条路线：默认 `specialized_decode/ampere/`（原生内核，按 A100 164 KB smem 定制），
+  设 `VLLM_DSV41_SM80_TRITON=1` 后改走 `ampere/ampere_sparse.py`。
+
+**所以 `VLLM_DSV41_SM80_TRITON=1` 不是新增能力，而是把 fork 调回我们现网一直在用的那类 Triton 路线。**
+
+## 9. dev 验证配置 vs 现网配置的完整差异
+
+除下表之外，其余参数与现网一致（同 TP8×PP3、`VLLM_PP_LAYER_PARTITION=8,12,20`、1M ctx、fp8 KV、DSpark k=5、`--swa-bounded-replay`、`marlin` 无关的其余项、`cudagraph_mode=FULL_DECODE_ONLY` 等）。
+
+| 项 | 现网 | dev 验证时 | 差异原因 / 后续动作 |
+| --- | --- | --- | --- |
+| `VLLM_DSV41_SM80_TRITON` | 未设置 | `1` | fork 默认原生内核路线在本配置下挂死；加 1 走 Triton 路线（等价现网实现）。**迁到 fork 线时必须在部署模板里加这一项** |
+| `VLLM_STARTUP_WARMUP_TOKENS` | `131072` | `0` | dev 6 节点 PP 下预热 13 万 token 会失败（两个镜像都起不来）。**生产保留 131072**；迁 fork 线后需在同等规模环境复测该值 |
+| `--kv-transfer-config`（MooncakeStore） | 有 | 无 | 验证时 fork 镜像缺 `mooncake` 包。**新镜像 `fork-replay-mc-20261203` 已内置 mooncake 0.3.14，可加回**（尚未复测 KV 连接器端到端） |
+| `NCCL_IB_HCA` | 未设置 | `mlx5_0` | 仅 dev 节点问题：3 个 RDMA HCA 只有 `mlx5_0/1` 有 `29.165.x/16` 地址，不固定会卡 PP 集合通信（现网镜像同样如此）。生产节点若 HCA 布局一致则不需要 |
+| `MOONCAKE_CONFIG_PATH`、`VLLM_MOONCAKE_LOAD_RECV_THREADS` | 有（GPUStack 注入） | 无 | 依赖 Mooncake KV 连接器，未启用时无意义 |
+| `GPUSTACK_MODEL_VRAM_CLAIM` | 有（GPUStack 注入，用于反算显存比例） | 无 | 直接用 `--gpu-memory-utilization 0.90` 代替 |
+| `NCCL_SOCKET_IFNAME`/`GLOO_SOCKET_IFNAME`/`TP_SOCKET_IFNAME`、`OMP_NUM_THREADS`、`VLLM_HOST_IP` | 有（GPUStack 注入，值相同） | 手写同值 | 等价，非差异 |
+
+> 未在本次验证覆盖的两项：`--kv-transfer-config` 的 Mooncake 端到端（新镜像已具备条件）与 `VLLM_STARTUP_WARMUP_TOKENS=131072` 在 fork 线上是否可用。
