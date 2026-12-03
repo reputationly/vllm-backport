@@ -1,0 +1,53 @@
+# DSv4.1-Flash 在 A100(40G) 上的上游优化：逐条代码核查与可摘清单（2026-12-03）
+
+核查口径：不是看 PR 标题，而是回到 `backport/master`（`d23f1e12bd`）与 `origin/master`（`9724c99ecb`）的代码，
+确认「是否存在 / 门控是什么 / 在我们这套 **4×A100-40G PCIe、无 NVLink、无 P2P、TP8 跨机 + PP3** 的部署上是否生效」。
+
+我们的基线（本次 dev 实测，同机同参数）：
+
+| 镜像 | c=1 tok/s | TTFT p50 | TPOT p50 | c=4 tok/s | TTFT p50 | TPOT p50 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 现网 parity2（我们 master 线） | 37.44 | 0.325 s | 22.9 ms | 69.99 | 0.488 s | 43.0 ms |
+| fork 线（Triton 路线 + 18 个重放提交） | 39.62 | 0.302 s | 21.3 ms | 69.05 | 0.382 s | 49.2 ms |
+
+（`docs/deployment/tools/perf_probe.py`，8 prompt × 每档 8 请求 × max_tokens=256。两镜像基本持平。）
+
+## 1. 逐条核查结论
+
+| # | 上游优化 | 代码存在? | 门控 / 条件 | 在我们拓扑生效? | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | #66497 CuTe DSL 原生 SM80 内核包（indexer / sparse MLA / mHA / GEMV / all-reduce / all-gather） | 是（`vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/`，19 个文件） | `capability.to_int() == 80` **精确等于** 80 | **目前不能**：我们实测这条默认路线在 24 rank `profile_run` 阶段**挂死**（详见 `dsv41-fork-sm80-hang-rootcause.md`），所以才用 `VLLM_DSV41_SM80_TRITON=1` 绕开 | 想要它的 kernel 收益，**必须先修那个 hang** |
+| 2 | TwoShot / Lamport all-reduce、并排 all-gather | 是（`custom_all_reduce.py`、ampere `all_reduce.py`/`all_gather.py`） | 自定义 AR 需 `fully_connected = current_platform.is_fully_connected(...)`；`world_size>2 且非 fully_connected` 直接回退 | **不能**：4×A100-PCIe 单机 + 无 P2P ⇒ 非全互联，且现网本来就带 `--disable-custom-all-reduce` | 存量不可用（这块在我们 profile 里占 ~52.5%） |
+| 3 | indexer：按行实际宽度做 top-k、候选块只打分 2048×8 | 是（ampere `indexer.py` / `indexer_metadata.py` / `cand_logits.py`） | 属 #66497 原生包 | **不能**（同 #1）；Triton 路线 `ampere_sparse.py` 里**没有**这些（grep 零命中） | 与 #1 绑定 |
+| 4 | prefill mHC 投影上 tensor core | 是（ampere `mhc*.py`） | 属 #66497 原生包 | **不能**（同 #1） | 与 #1 绑定 |
+| 5 | `--kv-cache-dtype nvfp4_ds_mla`（528 B SWA + 288 B NVFP4 记录，容量 +44%） | 是，**且在 Triton 路线**上：`ampere_sparse.py` 的 `supported_kv_cache_dtypes` 显式追加 `nvfp4_ds_mla` | 需要在 Triton 路线（我们正在走的那条） | **可以，但要动版式**：改 `config/cache.py` 注册 + 记录编解码 + 前缀缓存/Mooncake 键 | 唯一能直接换容量的项，中等工作量 |
+| 6 | PP 跨 stage KV 记录 relay（`supports_pipeline_relay`、`copy_pipeline_cache_rows`） | 是（`deepseek_v41/common/ops/fused_compress_quant_cache.py:422`） | 绑定 fork 的 PP relay 设计（backend 声明能力位 + 记录级 copy） | **不能单独摘**：我们 master 的 PP relay 在引擎层（`v1/worker/gpu/pp_utils.py`、`model_runner.py`），机制不同；摘过来等于重构我们的 PP KV 通路 | 若将来换底座则随底座获得 |
+| 7 | #82 SM8x 上 spec decode 优先 FLASHINFER | 是（`platforms/cuda.py` +28、`selector.py` +7、测试 +49） | 仅当 `spec_decode 开启` 且 `has_flashinfer`；显式 `--attention-backend` 仍优先 | **可以**：我们正是 SM80 + DSpark k=5，且我们 `selector.py` 里**没有**这条偏好（grep 零命中） | **最值得摘**：约 35 行、与模型无关、可单测 |
+| 8 | DeepInfer | 否：README 只支持 SM100 / Ascend 950，全仓无 sm80 判定 | — | 不适用 | 只能借引擎侧设计（PD 分离、分级调度） |
+
+## 2. 关键实证：为什么「#66497 的 kernel 收益」现在拿不到
+
+本次迁移已经在 fork 线上完整跑过 DSv4.1（24 卡 TP8×PP3、现网 81 号参数）：
+
+- **默认（=#66497 原生包）**：24 rank 就绪、48/48 分片加载完，卡在 `determine_available_memory → profile_run`；
+  worker 无异常、无 OOM、无 XID，被 executor 超时 SIGKILL（`workers still running after SIGTERM`）。
+- **`VLLM_DSV41_SM80_TRITON=1`（Triton 路线）**：550 s 就绪，三项验收全过。
+
+也就是说：**上游那套 A100 加速内核，在单机 8 卡 NVLink（PR 的测试条件）之外，在我们的 24 卡 PP 组合上还没被验证过，我们这次实测是挂死。**
+
+## 3. 建议的摘取顺序（按「收益/风险」）
+
+| 顺序 | 项 | 改动量 | 预期 | 风险 |
+| --- | --- | --- | --- | --- |
+| 1 | #82 SM8x spec decode 优先 FLASHINFER | ~35 行 + 测试 | DSpark 长上下文 decode（FA2 对多 token verify query 不能切 KV） | 低；显式 backend 仍可覆盖 |
+| 2 | 先修 #1 的 native route hang（内核级调试） | 未知 | 修好才谈 indexer/mHC/GEMV 那批（我们 profile 里可触达约 24%） | 高，需要 gdb/逐 kernel 二分 |
+| 3 | `nvfp4_ds_mla` KV（Triton 路线） | 中等 | 同卡数 KV 容量 +44%（上游 8×A100 实测 4.72M→6.80M tokens） | 中：版式/前缀缓存/Mooncake 键都要过 |
+| 4 | PP KV relay | 大 | 属底座能力 | 高：等于重构我们引擎层 PP relay |
+
+## 4. 与「换底座」的关系
+
+- 换底座（fork tip）能一次拿到 #66497 + 11-27 修正批次 + `VLLM_DSV41_SM80_TRITON` 开关；
+  我们已完成这件事并验证了三个模型（见 `fork-replay-dev-verification-2026-12-02.md`）；
+- 但**即便换到底座，我们的 DSv4.1 也只能跑 Triton 路线**（native 路线挂死），
+  所以 #66497 那批 kernel 的收益在换底座后**依然拿不到**；
+- 结论：**换底座 ≠ 拿到 A100 kernel 加速**。要拿那部分，必须先解决 native route 在我们拓扑上的挂死。
