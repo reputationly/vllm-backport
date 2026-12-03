@@ -1,0 +1,355 @@
+[
+ {
+  "case": "baseline",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "temperature_2.5",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "temperature_neg1",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "top_p_0",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 1e-06,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "top_p_1.5",
+  "status": 400,
+  "error": "invalid params, param 'top_p' should be in (0,1] (2013) (parameter=top_p, value=1.5)"
+ },
+ {
+  "case": "top_k_neg1",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "presence_penalty_3",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "logit_bias",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "seed",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "n_2",
+  "status": 400,
+  "error": "invalid params, model[MiniMax-M3.1-Flash] does not support n > 1 (2013) (parameter=n, value=2)"
+ },
+ {
+  "case": "n_5",
+  "status": 400,
+  "error": "invalid params, model[MiniMax-M3.1-Flash] does not support n > 1 (2013) (parameter=n, value=5)"
+ },
+ {
+  "case": "logprobs_true",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "top_logprobs_25",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "top_logprobs_only",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "stop_17",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "stop_7",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "max_tokens_0",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "json_object",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "legacy_functions",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "tool_choice_none",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "tool_choice_required",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "tool_choice_named",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "parallel_tool_calls_false",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "thinking_disabled",
+  "status": 400,
+  "error": "model \"MiniMax-M3.1-Flash\" requires adaptive thinking; thinking.type=\"disabled\" (including reasoning.effort=none) is not allowed (2013) (parameter=thinking.type, value=disabled)"
+ },
+ {
+  "case": "thinking_foo",
+  "status": 400,
+  "error": "invalid params, `thinking.type` must be one of adaptive, enabled (2013) (parameter=thinking.type, value=foo)"
+ },
+ {
+  "case": "thinking_enabled",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "thinking_adaptive",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "effort_none",
+  "status": 400,
+  "error": "invalid params, model \"MiniMax-M3.1-Flash\" requires adaptive thinking; reasoning effort none is not allowed (2013) (parameter=reasoning_effort, value=none)"
+ },
+ {
+  "case": "effort_foo",
+  "status": 400,
+  "error": "invalid params, invalid reasoning_effort: \"foo\" (allowed: low, medium, high, xhigh, max) (2013) (parameter=reasoning_effort, value=foo)"
+ },
+ {
+  "case": "effort_ultra",
+  "status": 400,
+  "error": "invalid params, invalid reasoning_effort: \"ultra\" (allowed: low, medium, high, xhigh, max) (2013) (parameter=reasoning_effort, value=ultra)"
+ },
+ {
+  "case": "effort_minimal",
+  "status": 200,
+  "thinking": true,
+  "effort": "low",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "effort_medium",
+  "status": 200,
+  "thinking": true,
+  "effort": "medium",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "effort_xhigh",
+  "status": 200,
+  "thinking": true,
+  "effort": "xhigh",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "kwargs_thinking_false",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "enable_thinking_false",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ },
+ {
+  "case": "reasoning_split_false",
+  "status": 400,
+  "error": "invalid params, model \"MiniMax-M3.1-Flash\" requires reasoning_split=true (2013) (parameter=reasoning_split, value=False)"
+ },
+ {
+  "case": "service_tier",
+  "status": 200,
+  "thinking": true,
+  "effort": "max",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "n": 1,
+  "has_logprobs": false,
+  "stop": 0
+ }
+]

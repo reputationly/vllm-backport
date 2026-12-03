@@ -1,0 +1,31 @@
+{
+ "model": "minimax-m3.1-flash",
+ "levels": [
+  {
+   "concurrency": 1,
+   "requests": 8,
+   "errors": 0,
+   "wall_s": 263.415,
+   "output_tokens_per_s": 0.17,
+   "ttft_mean": 24.2573,
+   "ttft_p50": 24.2573,
+   "tpot_mean": 29.1666,
+   "tpot_p50": 33.2951,
+   "total_mean": 32.9268,
+   "total_p50": 33.2951
+  },
+  {
+   "concurrency": 4,
+   "requests": 8,
+   "errors": 0,
+   "wall_s": 102.065,
+   "output_tokens_per_s": 0.82,
+   "ttft_mean": 41.0878,
+   "ttft_p50": 40.9481,
+   "tpot_mean": 32.1742,
+   "tpot_p50": 50.9646,
+   "total_mean": 49.5582,
+   "total_p50": 50.9646
+  }
+ ]
+}

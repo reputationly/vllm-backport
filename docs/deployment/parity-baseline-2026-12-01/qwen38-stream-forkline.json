@@ -1,0 +1,127 @@
+[
+ {
+  "tag": "think_default",
+  "ok": true,
+  "content": "前缀缓存是在调用大模型时，缓存请求开头相同部分的处理结果，避免重复计算这些 token 的中间状态。这样当多次请求拥有相同开头（如系统提示、上下文模板）时，可以更快、更省资源地生成后续内容。",
+  "reasoning_len": 0,
+  "first_content": "'前缀'",
+  "finish_reasons": [
+   "stop"
+  ],
+  "tool_calls": 0,
+  "chunks": 42,
+  "usage": {
+   "prompt_tokens": 62,
+   "total_tokens": 149,
+   "completion_tokens": 87,
+   "completion_tokens_details": {
+    "reasoning_tokens": 29
+   }
+  },
+  "ttft_s": 1.38,
+  "total_s": 1.849,
+  "content_head": "'前缀缓存是在调用大模型时，缓存请求开头相同部分的'",
+  "content_len": 95,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "no_think_effort_none",
+  "ok": true,
+  "content": "OK",
+  "reasoning_len": 0,
+  "first_content": "'OK'",
+  "finish_reasons": [
+   "stop"
+  ],
+  "tool_calls": 0,
+  "chunks": 4,
+  "usage": {
+   "prompt_tokens": 16,
+   "total_tokens": 18,
+   "completion_tokens": 2,
+   "completion_tokens_details": {
+    "reasoning_tokens": 0
+   }
+  },
+  "ttft_s": 0.321,
+  "total_s": 0.342,
+  "content_head": "'OK'",
+  "content_len": 2,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "answer_budget_32",
+  "ok": true,
+  "content": "1,2,3,4,5,6,7,8,9,10,11,12,13,14",
+  "reasoning_len": 0,
+  "first_content": "'1,2,'",
+  "finish_reasons": [
+   "length"
+  ],
+  "tool_calls": 0,
+  "chunks": 276,
+  "usage": {
+   "prompt_tokens": 72,
+   "total_tokens": 1004,
+   "completion_tokens": 932,
+   "completion_tokens_details": {
+    "reasoning_tokens": 898
+   }
+  },
+  "ttft_s": 4.999,
+  "total_s": 5.12,
+  "content_head": "'1,2,3,4,5,6,7,8,9,10,11,'",
+  "content_len": 32,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "plain_short_budget",
+  "ok": true,
+  "content": "1,2,3,4,5,6,7,8",
+  "reasoning_len": 0,
+  "first_content": "'1,2'",
+  "finish_reasons": [
+   "length"
+  ],
+  "tool_calls": 0,
+  "chunks": 27,
+  "usage": {
+   "prompt_tokens": 66,
+   "total_tokens": 143,
+   "completion_tokens": 77,
+   "completion_tokens_details": {
+    "reasoning_tokens": 60
+   }
+  },
+  "ttft_s": 0.751,
+  "total_s": 0.805,
+  "content_head": "'1,2,3,4,5,6,7,8'",
+  "content_len": 15,
+  "starts_with_newline": false
+ },
+ {
+  "tag": "tool_required_stream",
+  "ok": true,
+  "content": "",
+  "reasoning_len": 0,
+  "first_content": null,
+  "finish_reasons": [
+   "tool_calls"
+  ],
+  "tool_calls": 4,
+  "chunks": 17,
+  "usage": {
+   "prompt_tokens": 419,
+   "total_tokens": 471,
+   "completion_tokens": 52,
+   "completion_tokens_details": {
+    "reasoning_tokens": 25
+   }
+  },
+  "ttft_s": null,
+  "total_s": 4.222,
+  "content_head": "''",
+  "content_len": 0,
+  "starts_with_newline": false
+ }
+]

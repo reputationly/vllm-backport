@@ -1,0 +1,284 @@
+[
+ {
+  "case": "baseline",
+  "note": "200",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": 115,
+  "tool_calls": 0,
+  "completion_tokens": 39,
+  "n_choices": 1
+ },
+ {
+  "case": "temperature_2.5",
+  "note": "400 temperature range",
+  "status": 400,
+  "error": "Temperature should be in [0.0, 2.0) (parameter=temperature, value=2.5)"
+ },
+ {
+  "case": "temperature_2.0",
+  "note": "400 high_open",
+  "status": 400,
+  "error": "Temperature should be in [0.0, 2.0) (parameter=temperature, value=2.0)"
+ },
+ {
+  "case": "temperature_neg1",
+  "note": "400",
+  "status": 400,
+  "error": "Temperature should be in [0.0, 2.0) (parameter=temperature, value=-1.0)"
+ },
+ {
+  "case": "top_p_0",
+  "note": "200",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": 112,
+  "tool_calls": 0,
+  "completion_tokens": 39,
+  "n_choices": 1
+ },
+ {
+  "case": "top_p_1.5",
+  "note": "400",
+  "status": 400,
+  "error": "'top_p' must be in (0.0, 1.0] (parameter=top_p, value=1.5)"
+ },
+ {
+  "case": "top_k_neg1",
+  "note": "400",
+  "status": 400,
+  "error": "top_k must be a non-negative integer (parameter=top_k, value=-1)"
+ },
+ {
+  "case": "presence_penalty_3",
+  "note": "400",
+  "status": 400,
+  "error": "`presence_penalty` must be in [-2, 2], got 3 (parameter=presence_penalty, value=3.0)"
+ },
+ {
+  "case": "n_2_thinking",
+  "note": "400 n must be 1 while thinking",
+  "status": 400,
+  "error": "The n parameter must be 1 when enable_thinking is true (parameter=n, value=2)"
+ },
+ {
+  "case": "n_5",
+  "note": "400",
+  "status": 400,
+  "error": "The n parameter must be 1 when enable_thinking is true (parameter=n, value=5)"
+ },
+ {
+  "case": "top_logprobs_25",
+  "note": "400",
+  "status": 400,
+  "error": "Range of top_logprobs should be [0, 5] (parameter=top_logprobs, value=25)"
+ },
+ {
+  "case": "top_logprobs_only",
+  "note": "200 ignored",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": 131,
+  "tool_calls": 0,
+  "completion_tokens": 45,
+  "n_choices": 1
+ },
+ {
+  "case": "stop_17",
+  "note": "200",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": 112,
+  "tool_calls": 0,
+  "completion_tokens": 39,
+  "n_choices": 1
+ },
+ {
+  "case": "max_tokens_0",
+  "note": "400",
+  "status": 400,
+  "error": "Range of max_tokens should be [1, 131072] (parameter=max_tokens, value=0)"
+ },
+ {
+  "case": "json_object_no_hint",
+  "note": "400",
+  "status": 400,
+  "error": "'messages' must contain the word 'json' in some form, to use 'response_format' of type 'json_object' (parameter=response_format, value=json_object)"
+ },
+ {
+  "case": "json_object_with_hint",
+  "note": "200",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'{\"v\":391}'",
+  "starts_with_newline": false,
+  "reasoning_len": 165,
+  "tool_calls": 0,
+  "completion_tokens": 58,
+  "n_choices": 1
+ },
+ {
+  "case": "logit_bias",
+  "note": "200",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": 145,
+  "tool_calls": 0,
+  "completion_tokens": 44,
+  "n_choices": 1
+ },
+ {
+  "case": "effort_none",
+  "note": "200 no thinking",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": null,
+  "tool_calls": 0,
+  "completion_tokens": 4,
+  "n_choices": 1
+ },
+ {
+  "case": "effort_minimal",
+  "note": "200",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": 98,
+  "tool_calls": 0,
+  "completion_tokens": 29,
+  "n_choices": 1
+ },
+ {
+  "case": "effort_ultra",
+  "note": "400",
+  "status": 400,
+  "error": "'reasoning_effort' must be one of: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max' (parameter=reasoning_effort, value=ultra)"
+ },
+ {
+  "case": "effort_foo",
+  "note": "400",
+  "status": 400,
+  "error": "'reasoning_effort' must be one of: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max' (parameter=reasoning_effort, value=foo)"
+ },
+ {
+  "case": "thinking_budget_plus_effort",
+  "note": "400 mutually exclusive",
+  "status": 400,
+  "error": "reasoning_effort and thinking_budget cannot be set together (parameter=thinking_budget)"
+ },
+ {
+  "case": "thinking_budget_0",
+  "note": "200/400",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": null,
+  "tool_calls": 0,
+  "completion_tokens": 6,
+  "n_choices": 1
+ },
+ {
+  "case": "thinking_disabled",
+  "note": "200 no thinking",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": null,
+  "tool_calls": 0,
+  "completion_tokens": 4,
+  "n_choices": 1
+ },
+ {
+  "case": "thinking_adaptive",
+  "note": "?",
+  "status": 400,
+  "error": "'type' must be in [\"enabled\", \"disabled\", \"auto\"] (parameter=thinking.type, value=adaptive)"
+ },
+ {
+  "case": "enable_thinking_false_top",
+  "note": "200 no thinking",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": null,
+  "tool_calls": 0,
+  "completion_tokens": 4,
+  "n_choices": 1
+ },
+ {
+  "case": "enable_thinking_false_kwargs",
+  "note": "200 no thinking",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": null,
+  "tool_calls": 0,
+  "completion_tokens": 4,
+  "n_choices": 1
+ },
+ {
+  "case": "tool_choice_none",
+  "note": "200 content",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": 112,
+  "tool_calls": 0,
+  "completion_tokens": 39,
+  "n_choices": 1
+ },
+ {
+  "case": "tool_choice_required",
+  "note": "200 tool_calls finish_reason",
+  "status": 200,
+  "finish_reason": "tool_calls",
+  "content_prefix": "''",
+  "starts_with_newline": false,
+  "reasoning_len": 103,
+  "tool_calls": 1,
+  "completion_tokens": 47,
+  "n_choices": 1
+ },
+ {
+  "case": "legacy_functions",
+  "note": "200",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": 172,
+  "tool_calls": 0,
+  "completion_tokens": 49,
+  "n_choices": 1
+ },
+ {
+  "case": "stream_options_no_stream",
+  "note": "200",
+  "status": 200,
+  "finish_reason": "stop",
+  "content_prefix": "'391'",
+  "starts_with_newline": false,
+  "reasoning_len": 116,
+  "tool_calls": 0,
+  "completion_tokens": 39,
+  "n_choices": 1
+ }
+]
