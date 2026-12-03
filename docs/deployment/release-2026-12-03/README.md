@@ -50,3 +50,23 @@ Mooncake master 在 `gpu33`，六个节点各起一个 `mooncake_client`（64 GB
 - 要跑通需要：①换 8 卡节点（与现网同构）；或 ②按节点缩小 `global_segment_size` 与 store 本地缓冲、并关闭 Engram 的 host offload；或 ③用 `standalone-store` 模式把存储池放到独立进程。
 - 补充发现：验证后段（12-04 01:00 起）`gpu33/34/26` 上出现了**其它使用方的模型实例**（`minimax-h3-*`，每卡占 11 GB 显存），我的可用显存被压缩，`Cuda failure 2 'out of memory'` 与此直接相关。也就是说本次 Mooncake 的失败**混入了节点争用因素**，不能全部归因于配置。
 - 这一项**不影响**其余结论（镜像、三模型契约、KV dtype 容量/精度/长上下文均已通过），但 Mooncake 搬运需要在**无争用、且尽量与现网同构（8 卡/节点）**的节点上重验一次才能放行。
+
+
+## 四、放行前仍需补的针对性测试（按价值排序）
+
+| # | 测试 | 为什么必须做 | 状态 |
+| --- | --- | --- | --- |
+| 1 | **nvfp4_ds_mla + Mooncake 联动** | 记录页尺寸 584 B → 528/288 B，KV 搬运与页哈希必须同时验 | 待做（依赖 #2） |
+| 2 | **Mooncake `standalone-store` 模式** | 存储池外置到独立进程，绕开每 rank 占内存/显存的 OOM；更接近现网形态 | 待做 |
+| 3 | 现网两侧 `host_staging` 开/关 A/B | 现网依赖 `host_staging_bytes=1GB`，我们补丁的守卫逻辑要在能起来的拓扑上复验 | 待做 |
+| 4 | **`xhigh` 拒绝行为** | 只改了 Python 路径，rust 渲染器要 rebuild 才生效 | **代码级已验**：镜像内 `REASONING_EFFORT_MAPPINGS = {low:50, high:75, max:100}`，报错文案已改；运行时行为待起 DS 服务确认 |
+| 5 | 工具调用往返（calls → tool 结果 → 最终回答） | 现有探针只验到 `finish=tool_calls` | 脚本已写（`behavior_probe.py`），待服务空闲时跑 |
+| 6 | 结构化输出 / JSON-schema 约束解码 | rust 语法引擎随 base 变更，最易回归 | 同上 |
+| 7 | 分段编码 ids 逐位一致 | 之前 6 个 parity 用例因缺真实 tokenizer.json 被 skip | 待做（可用服务侧对比整段 vs 分段） |
+| 8 | DSpark 投机接受率 > 0 | 验证我们移植的 PP aux hidden states relay 真的在传 | 待做（读服务日志的 acceptance 统计） |
+| 9 | 启动预热有效性（`VLLM_STARTUP_WARMUP_TOKENS`） | 生产用 131072，dev 起不来，需在同构节点确认首请求延迟收益 | 待做 |
+| 10 | 30 分钟压测/泄漏观察（PLE CPU offload + host_staging） | 新 base 的 host 内存行为未验 | 待做 |
+| 11 | 错误路径：超长请求、非法 effort、非流式/流式混用 | 契约的另一半 | 脚本已写，待跑 |
+| 12 | vendor-parity 68 项 pytest 全套 | 之前在老 base 上验过，需要在新镜像复跑 | **受阻**：运行镜像缺完整 dev 依赖（`openai.types` 与运行时环境冲突），需用 dev venv 或补齐 test requirements |
+
+补充说明：12-04 起 `gpu33/34/26` 被其它使用方的模型实例占用（每卡 11 GB），dev 可用节点只剩 `gpu22/37/27`，本轮部分长跑测试因此变慢或失败 —— 这也是 Mooncake 那批 `out of memory` 的叠加因素之一。
