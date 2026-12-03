@@ -121,3 +121,38 @@
 验证（在镜像内直接跑）：`import mooncake` ✅、`import lmcache` ✅（用的是镜像自带的 torch 2.14）、`vllm.distributed.mooncake_store` ✅、`kv_connector/v1/mooncake_store/connector.py` ✅。
 
 **已知限制**：装的是 **PyPI 官方 lmcache 0.5.9**，而 fork 的 `lmcache_connector.py` 期望 `lmcache.integration.vllm.vllm_v1_adapter`（wtdcode fork 的接口），官方版本没有该模块。从 GitHub 源码编译 fork 版 LMCache 尝试过两次（`--no-build-isolation` 与隔离构建），均在 30+ 分钟未完成。生产 KV 走 mooncake，LMCache 目前不用，故先保留现状并记录。
+
+
+## 主干切换（2026-12-03 完成）
+
+`master` 已从 09-10 基座切到 fork 基座：
+
+| 项 | 切换前 | 切换后 |
+| --- | --- | --- |
+| `origin/master` tip | `9724c99ecb`（09-10 base，torch 2.13） | **`98ee68c09e`**（fork tip `d23f1e12bd` + 27 条，torch 2.14） |
+| 相对 fork | 领先 190 / **落后 5313** | 领先 27 / **落后 0** |
+| 回滚点 | — | tag **`pre-fork-master-20261203`** → `9724c99ecb` |
+
+### 新 master 的 27 条构成
+
+- 18 条代码：13 条语义移植 + 4 条补丁（vendor-parity 0003/0004、mooncake 0001/0002）+ 1 条 xhigh 删除
+- 5 条文档/构建快照：42 条 docs 提交里 6 条可 cherry-pick、其余以「我们独有 doc 文件快照」（243 个文件）带入；fork 自己的 docs 保持原样
+- docker/CI：只带 fork 里没有的 14 个文件（`docker/build_base_aarch64.sh`、`Dockerfile.aarch64_app`、`docker/cn/mkindex.py`、三个 arm64 workflow），**fork 的 `docker/Dockerfile` 未改动**
+
+### 为什么不是 merge
+
+merge-base 是 09-22；老 master 侧改了 467 个文件、fork 侧 8178 个 → 直接 merge 会是冲突风暴（仓内文档记录过上次尝试 202 个冲突文件）。改用 re-baseline：新 master 从 fork 基座长出来，非代码内容以快照/新文件方式带入。
+
+### 代码等价性验证
+
+```bash
+git diff --stat origin/sync/fork-tip-replay..HEAD -- vllm/ csrc/ tests/ rust/ cmake/ setup.py pyproject.toml requirements/
+# 空
+```
+
+即新 master 的代码与三模型验收全绿的分支**逐字节一致**，之前的验收结果（Qwen 契约 5/5 + 性能更优 + 智力一致；MiniMax 三项全过；DSv4.1 三项全过）直接适用。
+
+### 镜像
+
+`swr…/vllm-backport:master-next-20261203`（digest `51adc567…`）= fork base + mooncake 0.3.14 + lmcache 0.5.9 + 新 master 代码。
+后续正式出镜像应基于 `fork-base-mc-20261203`（或重建 base）并跑 GH app 层流水线。
