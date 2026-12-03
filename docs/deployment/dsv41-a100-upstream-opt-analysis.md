@@ -22,7 +22,7 @@
 | 4 | prefill mHC 投影上 tensor core | 是（ampere `mhc*.py`） | 属 #66497 原生包 | **不能**（同 #1） | 与 #1 绑定 |
 | 5 | `--kv-cache-dtype nvfp4_ds_mla`（528 B SWA + 288 B NVFP4 记录，容量 +44%） | 是，**且在 Triton 路线**上：`ampere_sparse.py` 的 `supported_kv_cache_dtypes` 显式追加 `nvfp4_ds_mla` | 需要在 Triton 路线（我们正在走的那条） | **可以，但要动版式**：改 `config/cache.py` 注册 + 记录编解码 + 前缀缓存/Mooncake 键 | 唯一能直接换容量的项，中等工作量 |
 | 6 | PP 跨 stage KV 记录 relay（`supports_pipeline_relay`、`copy_pipeline_cache_rows`） | 是（`deepseek_v41/common/ops/fused_compress_quant_cache.py:422`） | 绑定 fork 的 PP relay 设计（backend 声明能力位 + 记录级 copy） | **不能单独摘**：我们 master 的 PP relay 在引擎层（`v1/worker/gpu/pp_utils.py`、`model_runner.py`），机制不同；摘过来等于重构我们的 PP KV 通路 | 若将来换底座则随底座获得 |
-| 7 | #82 SM8x 上 spec decode 优先 FLASHINFER | 是（`platforms/cuda.py` +28、`selector.py` +7、测试 +49） | 仅当 `spec_decode 开启` 且 `has_flashinfer`；显式 `--attention-backend` 仍优先 | **可以**：我们正是 SM80 + DSpark k=5，且我们 `selector.py` 里**没有**这条偏好（grep 零命中） | **最值得摘**：约 35 行、与模型无关、可单测 |
+| 7 | #82 SM8x 上 spec decode 优先 FLASHINFER | 是（`platforms/cuda.py` +28、`selector.py` +7、测试 +49） | 仅当 `spec_decode 开启` 且 `has_flashinfer`；显式 `--attention-backend` 仍优先 | **对我们 DSv4.1 无效**（已实测）：DSpark 的 draft 对 `deepseek_v4/v41` **直接继承 target 的 backend**（`v1/worker/gpu/spec_decode/dspark/utils.py:16-29`），根本不走 FA2/FLASHINFER 这条路 | 已实现在 `feat/sm8x-spec-flashinfer`（54 行 + 7 个单测全过），但对 DSv4.1 是 **no-op**；对 draft 用 FA2 的模型（如 dense 注意力 + EAGLE）才可能有意义 |
 | 8 | DeepInfer | 否：README 只支持 SM100 / Ascend 950，全仓无 sm80 判定 | — | 不适用 | 只能借引擎侧设计（PD 分离、分级调度） |
 
 ## 2. 关键实证：为什么「#66497 的 kernel 收益」现在拿不到
@@ -51,3 +51,16 @@
 - 但**即便换到底座，我们的 DSv4.1 也只能跑 Triton 路线**（native 路线挂死），
   所以 #66497 那批 kernel 的收益在换底座后**依然拿不到**；
 - 结论：**换底座 ≠ 拿到 A100 kernel 加速**。要拿那部分，必须先解决 native route 在我们拓扑上的挂死。
+
+
+## 5. #82 的真机验证结果（2026-12-03）
+
+已在 master 上实现（分支 `feat/sm8x-spec-flashinfer`，`vllm/platforms/cuda.py` +54 行 + 7 个单测，单测在 parity2 镜像内 **7 passed**），并产出打补丁镜像 `parity2-sm8x-specfi` 在 dev 6 节点跑了 DSv4.1（24 卡、现网 81 号参数）：
+
+- 服务正常起来（575 s 就绪）；
+- 但**补丁的判定分支从未被执行**（加了临时诊断日志，日志零命中；而 patch 的标记字符串确认已进镜像）；
+- 原因在代码里：`vllm/v1/worker/gpu/spec_decode/dspark/utils.py` 的 `_resolve_dspark_attention_backend()` 对 `deepseek_v4` / `deepseek_v41` 的 draft **直接返回 target 的 backend**，我们的 target 是 MLA sparse（`TRITON_MLA_SPARSE_DSV41`），draft 跟着用它 —— **FA2 根本不在链路里**。
+
+所以 #82 的前提（"FA2 对多 token verify query 不能切 KV"）**不适用于我们的 DSv4.1 + DSpark**。该补丁保留价值仅在于未来给"draft 用 FA2"的模型（dense attention + EAGLE 类）用，对当前三个模型是 no-op。
+
+结论修正：**A100 侧目前没有"低风险可摘即得"的加速项** —— 唯一剩下的是 (a) `nvfp4_ds_mla` 换容量、和 (b) 修 #66497 native route 挂死之后的 kernel 收益。前者不需要动内核，后者需要内核级调试。
