@@ -431,3 +431,43 @@ fork 线上 `MooncakeStoreConnector` 与 PP>1 的集成不完整：
 2. DSv4.1 可选切 `--kv-cache-dtype nvfp4_ds_mla`（+38.5% KV 容量，其余无变化）；
 3. 等上游修好「PP>1 各阶段持久化」与「dummy staging 规模上限」后，再逐步恢复 Mooncake；
 4. `VLLM_STARTUP_WARMUP_TOKENS=131072` 需在 8 卡同构节点复核后再定。
+
+
+## 十六、Mooncake 是硬需求：要升级，必须先修这两处（2026-12-04）
+
+既然 Mooncake 必须保留，那么「升级到 fork 线」的前置条件就是先解决下面两点——它们与 KV dtype 无关，三个现网模型（PP=3/4/4）全部受影响。
+
+### 1. PP>1 各阶段持久化（阻塞级）
+
+- 事实：lookup 端要求 7 个 KV 组 × 每个 pp_rank 的命名空间（DSv4.1 是 21 个）**全部存在**才判命中；
+- 实测：fork 线上只有 PP0 的 worker 执行保存，PP1/PP2 从不写入 → 命中恒 0；
+- 已核对：连接器目录（`connector.py`/`coordinator.py`/`data.py`/`layout.py`/`metrics.py`/`protocol.py`）与 `vllm/v1/worker/gpu/kv_connector.py`、`multiproc_executor.py`、`scheduler.py` 的 connector 处理，**两条线逐文件一致**。
+
+因此有两种可能，需要一次实测来区分：
+
+| 可能 | 含义 | 应对 |
+| --- | --- | --- |
+| A. 现网（我们线）也只有 PP0 保存 | 现网的 Mooncake 目前其实**没有产生跨请求命中**，升级不会让它更差 | 真正的课题是「让 Mooncake 在 PP 下真正工作」，两条线共用同一修复 |
+| B. 现网能命中、fork 线退化 | 升级会造成 KV 复用回退 | 必须先修 fork 线再升级 |
+
+### 2. dummy + host_staging 的规模上限（阻塞级）
+
+- 现网三个模型都用 `mode: dummy`（需要我们的 host_staging）；
+- 隔离探针：1 key 正常、4 key 退出期段错误、**8 key 内存损坏崩溃**；真实 save 需 ≈448 key；
+- 一旦触发，崩溃发生在格式化异常时，worker 栈被吞（`THPDtype_repr → PyObject_Str`）。
+
+替代方案：`standalone-store`（rank 直接注册设备 KV，无需 staging）——这能在不依赖我们补丁的前提下绕开第 2 点，但仍受第 1 点影响。
+
+### nvfp4 的定位
+
+- **nvfp4 单独使用（无 Mooncake）**：容量 +38.5%、精度 30/30、90 万 token 召回正常、契约与性能无退化；
+- **nvfp4 + Mooncake**：目前不可用（第 1、2 点叠加），崩溃概率更高；
+- 结论：**nvfp4 不是问题源**，问题在 Mooncake 与 PP/staging 的集成。
+
+### 建议的推进顺序（Mooncake 必用的前提下）
+
+1. **先测现网 Mooncake 是否真的命中**（区分上表 A/B）——最低成本、决定后续路线；
+2. 若为 A：把「PP 各阶段持久化」当作两线共同缺陷来修，修好后先在我们线验证，再合入 fork 线；
+3. 若为 B：直接从 fork 线定位 PP 阶段未保存的差异点；
+4. 同时把生产模式从 `dummy + host_staging` 切到 `standalone-store`，规避补丁的规模上限；
+5. 最后再启用 `nvfp4_ds_mla`。
