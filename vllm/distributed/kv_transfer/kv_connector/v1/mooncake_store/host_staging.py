@@ -24,6 +24,10 @@ logger = init_logger(__name__)
 
 _CUDA_MEMCPY_HOST_TO_HOST = 0
 _CUDA_HOST_REGISTER_DEFAULT = 0
+# Mooncake registers the staging region as one memory region; slice addresses
+# handed to the client must stay aligned so an RDMA access never straddles a
+# registration boundary.
+_STAGING_ALIGNMENT = 4096
 _CUDA_MEMCPY_HOST_TO_DEVICE = 1
 _CUDA_MEMCPY_DEVICE_TO_HOST = 2
 _CUDA_MEMORY_TYPE_HOST = 1
@@ -58,6 +62,11 @@ def parse_size(value: Any) -> int:
     if unit not in _SIZE_UNITS:
         raise ValueError(f"Unknown size unit {unit!r} in {value!r}")
     return int(float(number) * _SIZE_UNITS[unit])
+
+
+def _align_up(value: int, alignment: int) -> int:
+    """Round `value` up to the next multiple of `alignment`."""
+    return (value + alignment - 1) // alignment * alignment
 
 
 def split_by_capacity(
@@ -349,6 +358,7 @@ class HostStagingPool:
         for key_addrs, key_sizes in zip(addrs, sizes, strict=True):
             key_host: list[int] = []
             for addr, size in zip(key_addrs, key_sizes, strict=True):
+                offset = _align_up(offset, _STAGING_ALIGNMENT)
                 dst = self.base_addr + offset
                 kind = self._copy_kind(
                     _CUDA_MEMCPY_DEVICE_TO_HOST,
@@ -372,6 +382,7 @@ class HostStagingPool:
         for key_addrs, key_sizes in zip(addrs, sizes, strict=True):
             key_host: list[int] = []
             for addr, size in zip(key_addrs, key_sizes, strict=True):
+                offset = _align_up(offset, _STAGING_ALIGNMENT)
                 host_addr = self.base_addr + offset
                 key_host.append(host_addr)
                 copies.append((addr, host_addr, size))
