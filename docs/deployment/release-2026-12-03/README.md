@@ -396,3 +396,38 @@ fork 线上 `MooncakeStoreConnector` 与 PP>1 的集成不完整：
 - `mode: dummy` + `host_staging` 在 fork 线**不适合生产**：小规模能用、真实负载必崩；
 - 正确的替代是 **`standalone-store`（或 `embedded`）**，让 rank 直接注册设备 KV，不需要 staging 这一层；
 - 我们的 staging 补丁（方向/device/对齐/注册/逐 key 提交）可作为**已知上限的应急路径**保留，但不应作为生产默认。
+
+
+## 十五、现网配置 × 升级风险矩阵（关键答复，2026-12-04）
+
+### 现网三套配置（实测拉取）
+
+| 模型 | TP×PP | KV dtype | block | max-len | Mooncake | 关键 env |
+| --- | --- | --- | --- | --- | --- | --- |
+| deepseek-v4-1-flash (81) | 8×**3** | `fp8` | 128 | 1048576 | **有** | `VLLM_PP_LAYER_PARTITION=8,12,20`、`VLLM_STARTUP_WARMUP_TOKENS=131072`、`MOONCAKE_CONFIG_PATH`、`VLLM_MOONCAKE_LOAD_RECV_THREADS=16`、`VLLM_INDEXER_QUERY_SHARD=1`、`VLLM_UNREPLICATE_ATTN_GEMMS=1`、`VLLM_REASONING_OUTPUT_AS_REASONING_CONTENT=1` |
+| qwen3.8-flash-fp8 (62) | 2×**4** | 未显式指定 | 256 | 1048576 | **有** | `VLLM_PLE_CPU_OFFLOAD=1`、`VLLM_MOONCAKE_LOAD_RECV_THREADS=8`、MTP k=3 |
+| minimax-m3.1-flash (86) | 4×**4** | `fp8` | 128 | 1048576 | **有** | `VLLM_MOONCAKE_LOAD_RECV_THREADS=8` |
+
+**三个模型全部是 PP>1，且全部启用 Mooncake KV。**
+
+### 风险矩阵（升级到 fork 线之后）
+
+| 风险 | 影响模型 | 后果 | 依据 |
+| --- | --- | --- | --- |
+| **A. Mooncake + PP>1 复用静默失效** | 81 / 62 / 86 **全部** | 不报错，但 KV 池形同虚设：lookup 要求 7 group × N 个 pp_rank 的命名空间全部存在，而只有 PP0 阶段写入 → 命中恒 0 → **每次请求全量重算 prefill**（TTFT 上升、吞吐下降） | 实测 DSv4.1（PP3）只有 PP0 保存；embedded 无 staging 时同样为 0 |
+| **B. dummy + host_staging 在真实负载下崩溃** | 81 / 62 / 86 **全部**（现网就是 dummy 模式） | 隔离探针：1 key 干净、4 key 退出期段错误、8 key 内存损坏崩溃；真实 save 需 ≈448 key（8K 上下文 64 block × 7 group）→ **长上下文请求必崩** | `staging_stress_probe.py` 分级测试 |
+| **C. `nvfp4_ds_mla` + Mooncake 组合** | 81（若切 nvfp4） | 与 B 叠加；且崩溃发生在格式化异常时，会吞掉 worker 栈，**排查困难** | `PYTHONFAULTHANDLER` 栈：`THPDtype_repr → PyObject_Str` |
+| **D. `nvfp4_ds_mla` 单独使用（关 Mooncake）** | 81 | **无风险**：容量 1,535,083 → **2,125,835 tokens（+38.5%）**、30 题算术 **30/30**、**902,303 token** 长缓存正确召回、契约 5/5、性能持平 | 本轮与上一轮实测 |
+| E. `VLLM_STARTUP_WARMUP_TOKENS=131072` | 81 | dev（4 卡节点）起不来；现网是 8 卡节点，**未在 8 卡同构环境复验** | 本轮只在 dev 验证过 0 与 131072 |
+
+### 直接回答「升级后用 nvfp4 KV 会不会有问题」
+
+- **只要同时保留现网的 Mooncake 配置 → 会出问题**：不是精度问题，是**崩溃 + KV 复用失效**（风险 B + C）。
+- **单独用 nvfp4（关掉 `--kv-transfer-config`）→ 没有问题**：容量 +38.5%、精度无损、90 万上下文召回正常、契约与性能均无退化。
+
+### 建议的升级顺序
+
+1. 升级到 fork 线**先关闭三个模型的 `--kv-transfer-config`**（Mooncake），这是当前唯一稳定组合；
+2. DSv4.1 可选切 `--kv-cache-dtype nvfp4_ds_mla`（+38.5% KV 容量，其余无变化）；
+3. 等上游修好「PP>1 各阶段持久化」与「dummy staging 规模上限」后，再逐步恢复 Mooncake；
+4. `VLLM_STARTUP_WARMUP_TOKENS=131072` 需在 8 卡同构节点复核后再定。
