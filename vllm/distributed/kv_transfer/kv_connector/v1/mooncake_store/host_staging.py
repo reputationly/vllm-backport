@@ -22,8 +22,11 @@ from vllm.logger import init_logger
 
 logger = init_logger(__name__)
 
+_CUDA_MEMCPY_HOST_TO_HOST = 0
 _CUDA_MEMCPY_HOST_TO_DEVICE = 1
 _CUDA_MEMCPY_DEVICE_TO_HOST = 2
+_CUDA_MEMORY_TYPE_HOST = 1
+_CUDA_MEMORY_TYPE_DEVICE = 2
 
 _SIZE_UNITS = {
     "b": 1,
@@ -116,6 +119,52 @@ def _load_cudart_memcpy() -> Callable[..., int]:
     return memcpy
 
 
+def _load_cudart_pointer_attributes() -> Callable[[int], int | None] | None:
+    """Resolve cudaPointerGetAttributes and return a memory-type probe.
+
+    The staging pool copies payloads in both directions, and a payload is not
+    always device memory: DeepSeek's host-resident KV groups hand out host
+    pointers. Classifying the peer pointer lets the pool pick the right copy
+    direction instead of issuing a device copy from host memory, which fails
+    with ``cudaErrorInvalidValue``.
+    """
+    candidates: list[str] = []
+    cuda_version = getattr(torch.version, "cuda", None)
+    if cuda_version:
+        candidates.append(f"libcudart.so.{cuda_version.split('.')[0]}")
+    candidates.append("libcudart.so")
+    candidates.extend(
+        glob.glob("/usr/local/cuda*/lib64/libcudart.so*")
+        + glob.glob("/usr/lib/aarch64-linux-gnu/libcudart.so*")
+    )
+    library = None
+    for name in candidates:
+        try:
+            library = ctypes.CDLL(name)
+            break
+        except OSError:
+            continue
+    if library is None:
+        return None
+    try:
+        get_attrs = library.cudaPointerGetAttributes
+    except AttributeError:
+        return None
+    get_attrs.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    get_attrs.restype = ctypes.c_int
+
+    def probe(addr: int) -> int | None:
+        # cudaPointerAttributes starts with the memory type; a 64-byte zeroed
+        # buffer covers every runtime version's struct layout.
+        attrs = (ctypes.c_ubyte * 64)()
+        rc = get_attrs(ctypes.byref(attrs), ctypes.c_void_p(addr))
+        if rc != 0:
+            return None
+        return int.from_bytes(bytes(attrs[:4]), "little")
+
+    return probe
+
+
 class HostStagingPool:
     """Host buffer registered with Mooncake for staging KV payloads.
 
@@ -152,6 +201,21 @@ class HostStagingPool:
                 f"(addr={self.base_addr:#x}, len={capacity_bytes}): {ret}"
             )
         self._memcpy_fn = _load_cudart_memcpy()
+        self._pointer_probe = _load_cudart_pointer_attributes()
+        self._is_device_cache: dict[int, bool] = {}
+
+    def _is_device(self, addr: int) -> bool:
+        """Whether `addr` is device memory; unknown pointers count as host."""
+        cached = self._is_device_cache.get(addr)
+        if cached is not None:
+            return cached
+        memory_type = None if self._pointer_probe is None else self._pointer_probe(addr)
+        is_device = memory_type == _CUDA_MEMORY_TYPE_DEVICE
+        self._is_device_cache[addr] = is_device
+        return is_device
+
+    def _copy_kind(self, device_kind: int, host_kind: int, addr: int) -> int:
+        return device_kind if self._is_device(addr) else host_kind
 
     def _memcpy(self, dst: int, src: int, size: int, kind: int) -> None:
         err = self._memcpy_fn(dst, src, size, kind)
@@ -171,7 +235,12 @@ class HostStagingPool:
             key_host: list[int] = []
             for addr, size in zip(key_addrs, key_sizes, strict=True):
                 dst = self.base_addr + offset
-                self._memcpy(dst, addr, size, _CUDA_MEMCPY_DEVICE_TO_HOST)
+                kind = self._copy_kind(
+                    _CUDA_MEMCPY_DEVICE_TO_HOST,
+                    _CUDA_MEMCPY_HOST_TO_HOST,
+                    addr,
+                )
+                self._memcpy(dst, addr, size, kind)
                 key_host.append(dst)
                 offset += size
             host_addrs.append(key_host)
@@ -196,5 +265,10 @@ class HostStagingPool:
 
     def commit_in(self, copies: list[tuple[int, int, int]]) -> None:
         """Copy staged payloads back into the device buffers."""
-        for gpu_addr, host_addr, size in copies:
-            self._memcpy(gpu_addr, host_addr, size, _CUDA_MEMCPY_HOST_TO_DEVICE)
+        for target_addr, host_addr, size in copies:
+            kind = self._copy_kind(
+                _CUDA_MEMCPY_HOST_TO_DEVICE,
+                _CUDA_MEMCPY_HOST_TO_HOST,
+                target_addr,
+            )
+            self._memcpy(target_addr, host_addr, size, kind)
