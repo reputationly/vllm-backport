@@ -112,3 +112,41 @@ Mooncake master 在 `gpu33`，六个节点各起一个 `mooncake_client`（64 GB
 1. **生产拓扑复验**：本次是 4 卡单节点；现网 DSv4.1 是 8 卡/节点 × 3 节点 + 64 GB 段，需要在同构节点上再跑一遍（含跨节点搬运）。
 2. **nvfp4_ds_mla 与 Mooncake 联动**：本次用 Qwen 的 fp8 KV；`nvfp4_ds_mla` 的记录页尺寸是 528/288 B，与 KV 页哈希/传输的组合必须单独验一次。
 3. `host_staging` 开/关 A/B：本次只验证了开启状态生效，未做关闭对照的量化比较。
+
+
+## 七、nvfp4_ds_mla + Mooncake 联动测试（2026-12-04，6 节点 24 卡）
+
+环境：`gpu22/27/37/7/8/9`（4×A100-40G，均空闲），DSv4.1 TP8×PP3，`--kv-cache-dtype nvfp4_ds_mla` + `MooncakeStoreConnector`，`mode: dummy` + `host_staging=1GB`，Mooncake master 在 gpu22、六节点各一个 client（16 GB 段，缩小以适配 4 卡节点的内存预算）。
+
+### 通过的部分
+
+| 环节 | 证据 |
+| --- | --- |
+| nvfp4 KV 格式 | `Using DeepSeek's nvfp4_ds_mla KV cache format.` |
+| KV 容量 | `GPU KV cache size: 2,125,835 tokens`（与 fp8 的 1,535,083 对比 +38.5%） |
+| 连接器 | 24 个 worker 全部 `Creating v1 connector with name: MooncakeStoreConnector` |
+| host staging | 各 worker `Mooncake host staging requested: 1073741824 bytes` / `enabled ... (mem pool)` |
+| **写入（部分成功）** | 灌入 ~2.3M tokens 后 master 记录 **`Keys: 14559`、`Mem Storage: 621.27 MB`** |
+
+### 失败的部分
+
+1. **put 路径报错**（大量批次）：
+   ```
+   Failed to put key [...], error: cudaMemcpy failed
+     (dst=0xfff0a4000000, src=0x416c890a60, size=26880, kind=2): 1
+   ```
+   `kind=2` 即 `cudaMemcpyHostToDevice`，落在 **host staging 的 stage_out/stage_in** 路径上，错误码 1 = `cudaErrorInvalidValue`。这是**我们补丁（0001 host staging）在 nvfp4 记录 + PP 组合下的缺陷**，不是 Mooncake 本身的问题。
+2. **读回从未命中**：重启服务后重新发送完全相同的 prompt，master 的 `Get` 计数始终为 0，同内容请求耗时 23.6 s 反而高于冷启 15.2 s —— 说明 load 未发生（`kv_load_failure_policy=recompute` 静默回退到重算）。
+3. **无法在 dummy 模式下做 staging 关闭的 A/B**：代码守卫明确要求
+   `Mooncake dummy mode requires host staging: the node-local client can only map buffers from its own mem pool`。
+   因此 A/B 必须改用 `embedded` 或 `standalone-store` 模式。
+
+### 结论
+
+**nvfp4_ds_mla + Mooncake 联动未通过**：写入部分可用、读回不可用，且根因指向 host staging 在 nvfp4 记录下的 device↔host 拷贝缺陷。**在修复并复验前，不要对 DSv4.1 同时启用 `nvfp4_ds_mla` 与 Mooncake KV 连接器。**
+
+### 下一步（建议顺序）
+
+1. 修 `host_staging` 的 memcpy：核对 nvfp4 记录（528/288 B）的切片偏移与对齐，以及 staging buffer 的映射粒度（错误中 `size=26880` 与记录宽度的关系）。
+2. 用 `mode: embedded` 复测同一组合（不需要 staging，可先证明设备直连路径 OK，从而把缺陷范围锁定在 staging）。
+3. 修复后重跑本节的完整序列（save → 重启 → load），要求 `Get` 计数 > 0 且同内容请求耗时显著低于冷启。
