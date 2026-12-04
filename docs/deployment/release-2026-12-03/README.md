@@ -257,3 +257,41 @@ cudaMemcpy failed (dst=0xfff0a4000000(type=0), src=0x4163350100(type=2),
 
 - **fork 线上 load 不触发**（与补丁无关），需要查 fork 线调度器侧在什么条件下产生 load spec；
 - dummy+staging 在 fork 线上持续灌入仍会崩（embedded 稳定），需 core dump 级定位。
+
+
+## 十一、0 命中的直接原因：PP>1 时只有 PP0 阶段持久化 KV（2026-12-04）
+
+在 embedded 模式（无 staging）下开 DEBUG 跑 DSv4.1（24 卡 TP8×PP3），对 6 次真实请求：
+
+| 观测 | 数据 |
+| --- | --- |
+| lookup 次数 | **388 次**（每次请求每 block 一次） |
+| lookup 命中 | **全部 `kvpool hit tokens: 0`** |
+| 写入方 | 只有 **PP0** 的 4 个 worker 打了 `Storing KV cache for N blocks`（各 11–13 次） |
+| PP1/PP2 | **一次都没有** |
+| 探测的 key 前缀 | 仅 `…@pp_rank:0`（48 次） |
+
+连接器的判定逻辑（`worker.py:2680-2694`）要求「该 (group, hash) 在**所有会被加载的命名空间**里都存在」：
+
+```python
+count = len(self._lookup_key_prefixes[g_idx])
+present = all(res[pos + j] == 1 for j in range(count))
+```
+
+PP1/PP2 从未写入 → 对应命名空间永远缺失 → `present` 恒为 False → 命中恒为 0。
+
+### 结论
+
+**fork 线上 `MooncakeStoreConnector` 在 PP>1 时不可用**：非首个流水阶段的 KV 从不持久化，因此跨请求复用永远不会发生。这与我们的 host_staging 补丁无关（embedded 模式完全没有 staging，现象相同）。
+
+### 影响
+
+若 DSv4.1 迁到 fork 线并沿用现网 `--kv-transfer-config`：
+- **不会报错**，但 KV 池形同虚设（永远 0 命中，每次请求全量重算 prefill）；
+- 这与现网（我们自己的线）行为不一致，属于**功能性回归**。
+
+### 下一步
+
+1. 在 fork 线定位「save 请求为何只发到 PP0 阶段」（连接器 scheduler 与 PP 广播之间）；
+2. 或先用 **TP16/PP1** 验证我们的 staging 补丁端到端（64 heads 可被 16 整除；TP24 不行——64 不能被 24 整除，实测被 pydantic 拒绝）；
+3. staging 在 fork 线上循环压测仍会崩（单节点 Qwen fp8 也复现），需 core dump 级定位。
