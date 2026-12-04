@@ -533,3 +533,36 @@ fork 线上 `MooncakeStoreConnector` 与 PP>1 的集成不完整：
 2. **fork 线在崩溃根因定位前不要启用 Mooncake**；
 3. `nvfp4_ds_mla` 单独使用安全（+38.5% 容量、精度无损、90 万上下文召回正常）；
 4. 继续排查需要能拿到 worker 崩溃前的异常——当前被 mooncake 退出期 segfault 遮蔽。
+
+
+## 十九、崩溃点已定位到具体一次 save（2026-12-04）
+
+通过给 worker 异常路径加 `os.write(2, ...)` 硬打印（绕过会被 segfault 吞掉的 logging 格式化），拿到了真实顺序：
+
+```
+Worker_PP0_TP7 ... Mooncake dummy mode: skipping device KV registration (all payloads are staged ...)
+Worker_PP0_TP7 ... Registered KV caches: num_groups=5, num_segments=0 (host=0, device=0)
+Worker_PP0_TP7 ... Started 16 Mooncake KV-load receive thread(s)
+Worker_PP0_TP7 DEBUG ... Completed send: 0, recv: 0, tp_rank: 7
+Worker_PP0_TP7 DEBUG ... Storing KV cache for 4 blocks (groups={4}) for request chatcmpl-92d4e0688357
+!!!!!!! Segfault encountered !!!!!!!
+```
+
+即：**崩溃发生在这笔 4-block / group-4 的 save 内部（mooncake client 调用期间）**。此前我们的拷贝路径（`cudaMemcpy failed` / `Failed to put`）均为 **0**，说明不是我们的 staging 拷贝出错。
+
+### 对照：同环境下 embedded 模式稳定
+
+- embedded（无 staging、无 client 中转）：服务稳定，`Keys` 正常增长，同前缀请求 6.0s → 2.0s；
+- dummy（client 中转 + staging）：save 时 client 内 segfault。
+
+### 结论（当前最佳判断）
+
+崩溃位于 **mooncake 的 dummy 中转路径**（服务端 client 处理 staged 载荷时），不在 vLLM 侧，也不在我们已修的 4 个缺陷里。这与 dummy 模式本身的定位一致：rank 把 staged 缓冲地址交给 client，client 在其内存池里映射并转发。
+
+### 下一步可选项
+
+| 选项 | 说明 |
+| --- | --- |
+| A. 关掉 `save_decode_cache`，只在驱逐时保存 | 若服务稳定，说明崩溃仅在「每请求保存」路径；可作为生产缓解 |
+| B. 缩小/轮换 staging 窗口并显式同步 | 排除 staged 载荷在 client 转发期间被复用的可能 |
+| C. 改用 embedded/standalone 并解决 GPUDirect | 治本但需要 A100+CX6Dx 的 GPUDirect 可用性验证 |
