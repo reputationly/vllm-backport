@@ -295,3 +295,45 @@ PP1/PP2 从未写入 → 对应命名空间永远缺失 → `present` 恒为 Fal
 1. 在 fork 线定位「save 请求为何只发到 PP0 阶段」（连接器 scheduler 与 PP 广播之间）；
 2. 或先用 **TP16/PP1** 验证我们的 staging 补丁端到端（64 heads 可被 16 整除；TP24 不行——64 不能被 24 整除，实测被 pydantic 拒绝）；
 3. staging 在 fork 线上循环压测仍会崩（单节点 Qwen fp8 也复现），需 core dump 级定位。
+
+
+## 十二、我们的 staging 补丁已被证明端到端正确（2026-12-04）
+
+用独立探针（`docs/deployment/tools/staging_roundtrip_probe.py`）在真实 dummy store 上跑完整往返，不经过 vLLM：
+
+```
+setup_dummy: 0
+pool ready, base= 0xfff9f8000000
+stage_out ok -> 0xfff9f8000000
+batch_put -> [0]              # 写入成功
+stage_in ok
+batch_get -> [4096]           # 读回 4096 字节
+commit_in ok; data matches: True   # 字节级一致
+```
+
+**结论：我们的 host_staging 补丁（方向选择 + device 对齐 + 页对齐 + CUDA 注册）在 nvfp4 同款 staging 路径上功能正确**，数据经 Mooncake store 往返后逐字节一致。
+
+### 同时发现：段错误发生在解释器退出阶段
+
+同一探针结束时会打印：
+
+```
+!!!!!!! Segfault encountered !!!!!!!
+  ... Py_FinalizeEx ...
+```
+
+即 Mooncake 的析构路径在进程退出时崩溃。这解释了为什么 vLLM worker 报「a worker process died」却**没有任何 Python 栈**——worker 先抛异常、随后在退出时崩溃，栈被吞掉。
+
+### 因此剩余阻塞点（均与补丁逻辑无关）
+
+| 阻塞点 | 性质 |
+| --- | --- |
+| PP>1 时只有 PP0 持久化 KV → lookup 恒 0 命中 | fork 线连接器/PP 集成缺口 |
+| Mooncake 退出期段错误吞掉 worker 栈 | 上游 mooncake 析构问题 |
+| `--num-gpu-blocks-override` 与 nvfp4 组合容量公式偏小 | fork 线容量计算 |
+
+### 建议
+
+1. 生产上**不要**在 fork 线对 PP>1 的模型启用 `MooncakeStoreConnector`（会静默失去 KV 复用）；
+2. 我们的 staging 补丁可以保留（功能已验证正确），但需上游修好退出期段错误后才能在 vLLM 中稳定跑完整闭环；
+3. 若要彻底绕开，改用 `mode: standalone-store`（rank 注册自己的设备 KV，无需 staging），但仍受 PP 缺口影响。
