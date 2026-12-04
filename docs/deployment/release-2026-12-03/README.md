@@ -337,3 +337,34 @@ commit_in ok; data matches: True   # 字节级一致
 1. 生产上**不要**在 fork 线对 PP>1 的模型启用 `MooncakeStoreConnector`（会静默失去 KV 复用）；
 2. 我们的 staging 补丁可以保留（功能已验证正确），但需上游修好退出期段错误后才能在 vLLM 中稳定跑完整闭环；
 3. 若要彻底绕开，改用 `mode: standalone-store`（rank 注册自己的设备 KV，无需 staging），但仍受 PP 缺口影响。
+
+
+## 十三、命中条件的精确刻画（2026-12-04 收尾）
+
+用诊断版 worker 打印 lookup 的实际候选前缀，一条请求就看清了结构性要求：
+
+```
+DIAG lookup prefixes: {0: ['DeepSeek-V4.1-Flash@tp_rank:0@pcp0@dcp0@pp_rank:0@group:0',
+                           'DeepSeek-V4.1-Flash@tp_rank:0@pcp0@dcp0@pp_rank:1@group:0',
+                           'DeepSeek-V4.1-Flash@tp_rank:0@pcp0@dcp0@pp_rank:2@group:0', ...]}
+```
+
+统计：**7 组 × 3 个 PP 阶段 = 21 个命名空间**，全部必须存在才算命中。
+
+而实测（PP=3 的 DSv4.1）**只有 PP0 的 worker 执行了保存**，PP1/PP2 从未写入 → 21 个命名空间里缺 14 个 → 命中恒为 0。
+
+### 结论
+
+fork 线上 `MooncakeStoreConnector` 与 PP>1 的集成不完整：
+- lookup 端按「所有 PP 阶段」拼 key；
+- save 端只覆盖 PP0 阶段。
+
+这不是配置问题，也无法靠我们的 host_staging 补丁解决——需要修改连接器的 save 广播逻辑，让每个 PP 阶段都持久化自己那份 KV。
+
+### 对我们的实际影响
+
+| 场景 | 后果 |
+| --- | --- |
+| DSv4.1（TP8×PP3）迁 fork 线并启用 Mooncake | **KV 复用静默失效**，每次请求全量重算 prefill |
+| 任何 PP=1 的模型（如 Qwen TP4） | 不受此缺口影响（可正常命中） |
+| 我们的 staging 补丁 | 功能已验证字节级正确，可保留 |
