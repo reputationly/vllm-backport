@@ -471,3 +471,29 @@ fork 线上 `MooncakeStoreConnector` 与 PP>1 的集成不完整：
 3. 若为 B：直接从 fork 线定位 PP 阶段未保存的差异点；
 4. 同时把生产模式从 `dummy + host_staging` 切到 `standalone-store`，规避补丁的规模上限；
 5. 最后再启用 `nvfp4_ds_mla`。
+
+
+## 十七、现网 Mooncake 实测：确实在工作（更正 §16 的假设 A）
+
+从现网 master 主机（`newapi-A100-0026` / 10.0.0.218）读取 `mooncake-master-dummy` 的运行指标：
+
+| 窗口 | 采样 | 有读取的采样 | Put（key 速率和） | **Get（key 速率和）** | 读/写 |
+| --- | --- | --- | --- | --- | --- |
+| 最近 24h | 8640 | 53 | 104,236 | **101,902** | ≈ 0.98 |
+| 最近 2h | 720 | 5 | 19,824 | **20,287** | ≈ 1.02 |
+| 最早 2h（2 周前） | 720 | 4 | 46 | 18 | 启动期 |
+
+其它瞬时指标：`Keys: 3,091,801`、`Mem Storage: 2.00 TB / 2.38 TB (84.4%)`、`Clients: 38`、累计淘汰 `10,205,064 keys / 8.54 TB`、`ExistKey` 每秒数百到上万次。
+
+**结论更正**：现网 Mooncake **读写大致 1:1，KV 复用是真实生效的**（此前 §16 基于瞬时采样得出「Get 恒 0」是错的——读取是突发式的，10 秒采样窗口大部分时间落在 0，但累计读取量 ≈ 写入量）。
+
+这条更正很重要，意味着：
+
+- **升级到 fork 线若导致 KV 复用归零，就是实打实的性能回退**（不是「本来就没有」）；
+- 因此 §16 的假设 B 成立：**必须在升级前查清 fork 线为什么 0 命中**。
+
+### 附：本次读取仍存在的疑点
+
+- 本会话在 fork 线上用 DEBUG 抓到 `kvpool hit tokens: 0`（388 次 lookup 全 0），且只有 PP0 的 4 个 TP worker 打了 `Storing KV cache`；
+- 但两条线的连接器与 `kv_connector.py`、`model_runner.py`（`defer_finalize` / `finalize_step` 等 hook 行号一致）逐文件相同 —— 说明差异不在这些文件里；
+- 下一步应做**同镜像同拓扑的对照**：fork 线镜像 + 现网 81 号完整参数（1M ctx、fp8 KV、dummy+staging、PP3），观察 (a) 每个 PP 阶段是否都打 `Storing KV cache`、(b) lookup 是否出现非 0 命中。
