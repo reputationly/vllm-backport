@@ -4,7 +4,9 @@
 
 import pytest
 
+from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store import host_staging
 from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.host_staging import (
+    HostStagingPool,
     parse_size,
     split_by_capacity,
 )
@@ -140,3 +142,81 @@ def test_staging_keeps_the_per_key_result_contract():
     service.host_staging = _FakePool()
 
     assert service.get(["k0"], [[10]], [[10]]) == [-1]
+
+
+class _StagingStore:
+    """Minimal store stub: hands out one mem-pool region and accepts it."""
+
+    def __init__(self, base: int = 0x7000_0000_0000) -> None:
+        self.base = base
+
+    def alloc_from_mem_pool(self, size: int) -> int:
+        return self.base
+
+    def register_buffer(self, addr: int, size: int) -> int:
+        return 0
+
+
+def _staging_pool(monkeypatch, device_addrs: set[int]):
+    """Build a pool whose cudart is faked and whose device set is known."""
+    calls: list[tuple[int, int, int, int]] = []
+    device = set(device_addrs)
+
+    def fake_memcpy(dst, src, size, kind):
+        calls.append((dst, src, size, kind))
+        return 0
+
+    monkeypatch.setattr(host_staging, "_load_cudart_memcpy", lambda: fake_memcpy)
+
+    def probe(addr):
+        return host_staging._CUDA_MEMORY_TYPE_DEVICE if addr in device else host_staging._CUDA_MEMORY_TYPE_HOST
+
+    monkeypatch.setattr(host_staging, "_load_cudart_pointer_attributes", lambda: probe)
+    pool = HostStagingPool(_StagingStore(), 1 << 20, from_mem_pool=True)
+    return pool, calls
+
+
+def test_stage_out_uses_device_copy_for_device_payloads(monkeypatch):
+    device_addr = 0x7F00_0000_0000
+    pool, calls = _staging_pool(monkeypatch, {device_addr})
+    pool.stage_out([[device_addr]], [[4096]])
+    assert [c[3] for c in calls] == [host_staging._CUDA_MEMCPY_DEVICE_TO_HOST]
+
+
+def test_stage_out_uses_host_copy_for_host_resident_payloads(monkeypatch):
+    """DeepSeek's host-resident KV groups hand out host pointers.
+
+    A device-to-host copy from such a pointer fails with
+    cudaErrorInvalidValue, which used to abort the whole save.
+    """
+    host_addr = 0x416C_890A_60
+    pool, calls = _staging_pool(monkeypatch, set())
+    pool.stage_out([[host_addr]], [[26880]])
+    assert [c[3] for c in calls] == [host_staging._CUDA_MEMCPY_HOST_TO_HOST]
+
+
+def test_stage_out_mixes_device_and_host_payloads(monkeypatch):
+    device_addr, host_addr = 0x7F00_0000_0000, 0x416C_890A_60
+    pool, calls = _staging_pool(monkeypatch, {device_addr})
+    host_addrs = pool.stage_out([[device_addr], [host_addr]], [[128], [256]])
+    kinds = [c[3] for c in calls]
+    assert kinds == [
+        host_staging._CUDA_MEMCPY_DEVICE_TO_HOST,
+        host_staging._CUDA_MEMCPY_HOST_TO_HOST,
+    ]
+    # The second payload is staged right after the first.
+    assert host_addrs[0][0] + 128 == host_addrs[1][0]
+
+
+def test_commit_in_uses_host_to_device_for_device_targets(monkeypatch):
+    device_addr = 0x7F00_0000_0000
+    pool, calls = _staging_pool(monkeypatch, {device_addr})
+    pool.commit_in([(device_addr, 0x7000_0000_0000, 512)])
+    assert [c[3] for c in calls] == [host_staging._CUDA_MEMCPY_HOST_TO_DEVICE]
+
+
+def test_commit_in_uses_host_copy_for_host_targets(monkeypatch):
+    host_addr = 0x416C_890A_60
+    pool, calls = _staging_pool(monkeypatch, set())
+    pool.commit_in([(host_addr, 0x7000_0000_0000, 512)])
+    assert [c[3] for c in calls] == [host_staging._CUDA_MEMCPY_HOST_TO_HOST]
