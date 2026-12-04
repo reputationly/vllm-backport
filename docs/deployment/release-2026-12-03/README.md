@@ -222,3 +222,38 @@ cudaMemcpy failed (dst=0xfff0a4000000(type=0), src=0x4163350100(type=2),
 1. 抓崩溃现场：给 worker 开 core dump（`ulimit -c unlimited` + `/proc/sys/kernel/core_pattern`），或用 `faulthandler`+`PYTHONFAULTHANDLER` 结合 gdb 拿 C++ 栈；
 2. 同时复核 `num_gpu_blocks_override` 在 nvfp4 下的容量公式（若能修好，可用小 KV 池在几十次请求内完成 save→evict→load 的闭环验证）；
 3. 以上任一修好后，跑完整 save→重启→load，验收 `Get > 0` 且同内容请求显著快于冷启。
+
+
+## 十、决定性结论：读回不触发与我们的补丁无关（2026-12-04 续）
+
+### 实验矩阵
+
+| 模式 | staging | 模型/拓扑 | KV 类型 | save（Keys） | **load（Get）** | 服务稳定性 |
+| --- | --- | --- | --- | --- | --- | --- |
+| dummy | 开（我们的补丁） | DSv4.1 / 24 卡 TP8×PP3 | nvfp4 | ✅ 233–640 | ❌ 0 | 持续灌入后崩 |
+| **embedded** | 不需要 | DSv4.1 / 24 卡 TP8×PP3 | nvfp4 | ✅ 441 | ❌ **0** | 稳定 |
+| dummy | 开（我们的补丁） | Qwen3.8-27B / 单节点 TP4 | fp8 | ✅ 216 | ❌ 0 | 循环中崩 |
+
+对照：**我们自己的主干线**（`arm64-sm80-20261109-2250`，单节点 Qwen，dummy+staging，fp8）此前是 **load 成功**的（`meta load spec:LoadSpec` + master `Get` 成功计数）。
+
+### 结论
+
+1. **embedding 模式完全没有 staging**，`Get` 仍然为 0 → **「读回从不触发」不是我们补丁的问题**，是 fork 线上 KV store 的 load 触发条件与我们的用法不匹配。
+2. 连接器目录在两条线上**逐文件相同**（`connector.py` 483 行、`coordinator.py` 395、`data.py` 433、`layout.py` 870、`metrics.py` 189、`protocol.py` 81 完全一致），差异只有我们补丁新增的 `host_staging.py`(200) + `store_service.py`(+46) + `worker.py`(+79)；
+   所以 load 行为差异来自 fork 线其余 5313 个提交（调度器/块池/前缀缓存语义）。
+3. `--enable-prefix-caching` 本来就已开启，排除该原因。
+
+### 我们补丁的三处修复（已完成，提交在案）
+
+| 修复 | 提交 |
+| --- | --- |
+| 按指针类型选择拷贝方向（host 驻留 KV 组） | `c000dbf182` |
+| 拷贝运行时 device 对齐 + 优先复用 torch 已加载的 cudart | `a11515a624` |
+| staging 切片 4KB 对齐 + `cudaHostRegister` 注册 | 本轮工作区（待提交） |
+
+效果：`cudaMemcpy failed` 与 `Failed to put key` 从每批都有 → **0**，save 路径正常写入（Keys 持续增长）。
+
+### 仍未解决
+
+- **fork 线上 load 不触发**（与补丁无关），需要查 fork 线调度器侧在什么条件下产生 load spec；
+- dummy+staging 在 fork 线上持续灌入仍会崩（embedded 稳定），需 core dump 级定位。
