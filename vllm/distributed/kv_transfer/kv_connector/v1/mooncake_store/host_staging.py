@@ -23,6 +23,7 @@ from vllm.logger import init_logger
 logger = init_logger(__name__)
 
 _CUDA_MEMCPY_HOST_TO_HOST = 0
+_CUDA_HOST_REGISTER_DEFAULT = 0
 _CUDA_MEMCPY_HOST_TO_DEVICE = 1
 _CUDA_MEMCPY_DEVICE_TO_HOST = 2
 _CUDA_MEMORY_TYPE_HOST = 1
@@ -82,13 +83,38 @@ def split_by_capacity(
     return chunks
 
 
-def _load_cudart_memcpy() -> Callable[..., int]:
-    """Resolve cudaMemcpy directly from libcudart via ctypes.
 
-    torch's cudart binding does not expose cudaMemcpy on every version, so the
-    staging pool calls the runtime library itself.
+def _loaded_cudart_paths() -> list[str]:
+    """Paths of libcudart instances already mapped into this process."""
+    paths: list[str] = []
+    try:
+        with open("/proc/self/maps") as handle:
+            for line in handle:
+                parts = line.split()
+                if len(parts) < 6 or "libcudart" not in parts[-1]:
+                    continue
+                if parts[-1] not in paths:
+                    paths.append(parts[-1])
+    except OSError:
+        return []
+    return paths
+
+
+def _cudart_candidates() -> list[str]:
+    """libcudart paths to try, torch's own instance first.
+
+    Copying through a runtime instance torch did not initialize leaves the two
+    instances with separate current-device state and separate CUDA primary
+    contexts on the same GPU, which both breaks pointer validity and doubles the
+    per-GPU context footprint. Prefer an instance that is already mapped, and
+    among those the toolkit one rather than a pip-bundled copy.
     """
-    candidates: list[str] = []
+    already_loaded = _loaded_cudart_paths()
+    bundled_suffixes = ("site-packages", ".libs")
+    candidates = sorted(
+        already_loaded,
+        key=lambda path: (any(s in path for s in bundled_suffixes),),
+    )
     cuda_version = getattr(torch.version, "cuda", None)
     if cuda_version:
         candidates.append(f"libcudart.so.{cuda_version.split('.')[0]}")
@@ -97,6 +123,16 @@ def _load_cudart_memcpy() -> Callable[..., int]:
         glob.glob("/usr/local/cuda*/lib64/libcudart.so*")
         + glob.glob("/usr/lib/aarch64-linux-gnu/libcudart.so*")
     )
+    return candidates
+
+
+def _load_cudart_memcpy() -> Callable[..., int]:
+    """Resolve cudaMemcpy directly from libcudart via ctypes.
+
+    torch's cudart binding does not expose cudaMemcpy on every version, so the
+    staging pool calls the runtime library itself.
+    """
+    candidates = _cudart_candidates()
 
     library = None
     for name in candidates:
@@ -153,16 +189,64 @@ def _load_cudart_pointer_attributes() -> Callable[[int], int | None] | None:
     get_attrs.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
     get_attrs.restype = ctypes.c_int
 
-    def probe(addr: int) -> int | None:
+    def probe(addr: int) -> tuple[int, int] | None:
         # cudaPointerAttributes starts with the memory type; a 64-byte zeroed
         # buffer covers every runtime version's struct layout.
         attrs = (ctypes.c_ubyte * 64)()
         rc = get_attrs(ctypes.byref(attrs), ctypes.c_void_p(addr))
         if rc != 0:
             return None
-        return int.from_bytes(bytes(attrs[:4]), "little")
+        memory_type = int.from_bytes(bytes(attrs[:4]), "little")
+        device_id = int.from_bytes(bytes(attrs[4:8]), "little")
+        return memory_type, device_id
 
     return probe
+
+
+
+def _load_cudart_set_device() -> Callable[[int], int] | None:
+    """Resolve cudaSetDevice for the runtime instance the pool copies with.
+
+    A ctypes-loaded runtime instance keeps its own current-device state, so a
+    copy involving a pointer on GPU N fails with cudaErrorInvalidValue unless
+    the device is set on that instance first.
+    """
+    for name in _cudart_candidates():
+        try:
+            library = ctypes.CDLL(name)
+        except OSError:
+            continue
+        try:
+            set_device = library.cudaSetDevice
+        except AttributeError:
+            continue
+        set_device.argtypes = [ctypes.c_int]
+        set_device.restype = ctypes.c_int
+        return set_device
+    return None
+
+
+
+def _load_cudart_host_register() -> Callable[[int, int, int], int] | None:
+    """Resolve cudaHostRegister for the dummy-mode staging buffer.
+
+    A dummy-mode mem pool hands out memfd-backed shared memory, which the CUDA
+    runtime does not know about; registering it makes the region a valid copy
+    target on every path.
+    """
+    for name in _cudart_candidates():
+        try:
+            library = ctypes.CDLL(name)
+        except OSError:
+            continue
+        try:
+            register = library.cudaHostRegister
+        except AttributeError:
+            continue
+        register.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint]
+        register.restype = ctypes.c_int
+        return register
+    return None
 
 
 class HostStagingPool:
@@ -201,18 +285,49 @@ class HostStagingPool:
                 f"(addr={self.base_addr:#x}, len={capacity_bytes}): {ret}"
             )
         self._memcpy_fn = _load_cudart_memcpy()
+        host_register = _load_cudart_host_register()
+        if host_register is not None:
+            rc = host_register(self.base_addr, capacity_bytes, _CUDA_HOST_REGISTER_DEFAULT)
+            if rc == 0:
+                logger.info(
+                    "Registered the host staging buffer with CUDA (%d bytes)",
+                    capacity_bytes,
+                )
+            else:
+                logger.warning(
+                    "cudaHostRegister failed for the host staging buffer "
+                    "(addr=%#x, len=%d): %d",
+                    self.base_addr,
+                    capacity_bytes,
+                    rc,
+                )
         self._pointer_probe = _load_cudart_pointer_attributes()
         self._is_device_cache: dict[int, bool] = {}
+        self._set_device = _load_cudart_set_device()
+        self._runtime_device: int | None = None
 
     def _is_device(self, addr: int) -> bool:
         """Whether `addr` is device memory; unknown pointers count as host."""
         cached = self._is_device_cache.get(addr)
         if cached is not None:
             return cached
-        memory_type = None if self._pointer_probe is None else self._pointer_probe(addr)
-        is_device = memory_type == _CUDA_MEMORY_TYPE_DEVICE
+        probed = None if self._pointer_probe is None else self._pointer_probe(addr)
+        is_device = probed is not None and probed[0] == _CUDA_MEMORY_TYPE_DEVICE
         self._is_device_cache[addr] = is_device
         return is_device
+
+    def _align_device(self, addr: int) -> None:
+        """Match the copy runtime's current device to the peer pointer's device."""
+        if self._set_device is None or self._pointer_probe is None:
+            return
+        probed = self._pointer_probe(addr)
+        if probed is None:
+            return
+        device_id = probed[1]
+        if device_id < 0 or device_id == self._runtime_device:
+            return
+        if self._set_device(device_id) == 0:
+            self._runtime_device = device_id
 
     def _copy_kind(self, device_kind: int, host_kind: int, addr: int) -> int:
         return device_kind if self._is_device(addr) else host_kind
@@ -240,6 +355,7 @@ class HostStagingPool:
                     _CUDA_MEMCPY_HOST_TO_HOST,
                     addr,
                 )
+                self._align_device(addr)
                 self._memcpy(dst, addr, size, kind)
                 key_host.append(dst)
                 offset += size
@@ -271,4 +387,5 @@ class HostStagingPool:
                 _CUDA_MEMCPY_HOST_TO_HOST,
                 target_addr,
             )
+            self._align_device(target_addr)
             self._memcpy(target_addr, host_addr, size, kind)
