@@ -497,3 +497,39 @@ fork 线上 `MooncakeStoreConnector` 与 PP>1 的集成不完整：
 - 本会话在 fork 线上用 DEBUG 抓到 `kvpool hit tokens: 0`（388 次 lookup 全 0），且只有 PP0 的 4 个 TP worker 打了 `Storing KV cache`；
 - 但两条线的连接器与 `kv_connector.py`、`model_runner.py`（`defer_finalize` / `finalize_step` 等 hook 行号一致）逐文件相同 —— 说明差异不在这些文件里；
 - 下一步应做**同镜像同拓扑的对照**：fork 线镜像 + 现网 81 号完整参数（1M ctx、fp8 KV、dummy+staging、PP3），观察 (a) 每个 PP 阶段是否都打 `Storing KV cache`、(b) lookup 是否出现非 0 命中。
+
+
+## 十八、dummy vs standalone-store，以及我们补丁的修复进展（2026-12-04）
+
+### dummy 存在的原因（不是历史遗留，是硬约束）
+
+我们补丁文件头写得明确：**A100 + ConnectX-6 Dx 的 GPUDirect 零拷贝会报 local protection error**（MR 已注册、lkey/PD 匹配也失败），而**同一 PD/连接上走主机内存的传输是成功的**。所以 dummy 模式的思路是：rank 通过节点本地 `mooncake_client` 中转，所有载荷经主机内存走 RDMA。
+
+`standalone-store` 的含义是：外部 client 拥有存储池，但 **rank 自己发数据面操作**（直接从自己的设备缓冲发起 RDMA）—— 也就是会**重新撞上 GPUDirect 那个 failure**。所以「把生产从 dummy 换成 standalone-store」不是一个配置开关，而是回到当年失败的那条路（需要先在 A100+CX6Dx 上验证 GPUDirect 是否可用了）。
+
+### 我们补丁修掉的 4 个缺陷（都有提交）
+
+| 缺陷 | 现象 | 修复 |
+| --- | --- | --- |
+| 拷贝方向写死 | host 驻留 KV 组被当显存拷贝 → invalid value | 按 `cudaPointerGetAttributes` 逐载荷选方向 |
+| 运行时 device 不一致 | 拷贝运行时 current_device=0，KV 在 GPU 1–3 | 拷贝前 `cudaSetDevice(对端 device)` |
+| staging 未页对齐/未注册 | memfd 内存非 CUDA 可识别 | 4KB 对齐 + `cudaHostRegister` |
+| 多 buffer 批量 | 返回负码、规模大时损坏 | 逐 key 提交 |
+
+**效果（最新一版真机验证）**：`cudaMemcpy failed = 0`、`Failed to put = 0`、`Keys: 199`（写入正常）。
+
+### 但仍未解决的部分
+
+服务在**第一笔请求后引擎退出**（`health=000`），且：
+- 没有任何 Python traceback；
+- memcpy/put 都没有报错（说明崩溃不在我们的拷贝路径上）；
+- 进程退出时必然 segfault（`Py_FinalizeEx`，与 mooncake client 相关）—— 会吞掉真实异常栈。
+
+**结论**：dummy 路径的崩溃根因**尚未定位**，但可以确定不是我们已经修的那 4 个点。
+
+### 对现网的建议（不变）
+
+1. **现网继续用 dummy + 我们的补丁**（现网读写 ≈ 1:1，KV 复用真实生效）；
+2. **fork 线在崩溃根因定位前不要启用 Mooncake**；
+3. `nvfp4_ds_mla` 单独使用安全（+38.5% 容量、精度无损、90 万上下文召回正常）；
+4. 继续排查需要能拿到 worker 崩溃前的异常——当前被 mooncake 退出期 segfault 遮蔽。
