@@ -187,3 +187,38 @@ cudaMemcpy failed (dst=0xfff0a4000000(type=0), src=0x4163350100(type=2),
 3. `alloc_from_mem_pool` 返回值是否落在该范围内。
 
 若不在范围内，则 dummy 模式的「mem pool」与「staging buffer」语义被我们用错了（例如应按 client 侧偏移解释），修复点就从 staging 挪到 pool 的地址解释上。
+
+
+## 九、host staging 缺陷：已定位并修复两层（2026-12-04 续）
+
+### 根因（两层，都是我们补丁里的问题）
+
+| # | 根因 | 证据 |
+| --- | --- | --- |
+| 1 | **拷贝方向写死**：`stage_out` 一律按 D2H 拷贝，但 DeepSeek-V4.1 有 host 驻留 KV 组（`group.host_resident`），其 `data_ptr()` 是主机地址 | 修复前后 `src` 指针类型对比；已按指针类型逐载荷选择方向 |
+| 2 | **拷贝运行时与 KV 所在 device 不一致**：pool 通过 ctypes 加载 libcudart，取到的是与 torch 不同的运行实例，其 current-device 默认为 0，而 KV 分布在 GPU 1–3 | 诊断输出 `src attr=(type=2, device=1/2/3)` 而 `current_device=0`；补 `cudaSetDevice` 对齐后拷贝全部成功 |
+
+附带加固：dummy 模式的 mem pool 是 memfd 共享内存，CUDA 不认识它；pool 现在用 `cudaHostRegister` 注册，使它成为合法的拷贝目标。
+
+### 修复效果（6 节点 24 卡，nvfp4 + dummy + staging）
+
+| 指标 | 修复前 | 修复后 |
+| --- | --- | --- |
+| `cudaMemcpy failed` 计数 | 3（每次 save 批次都有） | **0** |
+| `Failed to put key` 计数 | 3 | **0** |
+| Mooncake master `Keys` | 0 | **640**（且持续增长） |
+| 存储量 | 0 | 16.8 MB（轻载） |
+
+提交：`c000dbf182`（方向）、`a11515a624`（运行时 device + 注册）。单测：`test_mooncake_store_host_staging.py` 18 passed。
+
+### 仍未通过的部分
+
+在持续灌入（约 40 万 token 后）**引擎仍会崩溃**：某个 worker 先死，其余节点报 `Connection closed by peer`，头部报 `RPC call to sample_tokens aborted`。
+- 崩溃 worker **没有 Python traceback**，`dmesg` 无 segfault/OOM，内存充足 → 疑似 C++ 层（Mooncake client 或 connector 的缓冲记账）；
+- 另一条线索：`--num-gpu-blocks-override` 与 `nvfp4_ds_mla` 组合下 KV 容量计算异常（报「需 0.22 GiB > 可用 0.03 GiB」），导致无法用小 KV 池来低成本触发换出，只能靠灌满 2.13M tokens，代价高且更易触发崩溃。
+
+### 下一步
+
+1. 抓崩溃现场：给 worker 开 core dump（`ulimit -c unlimited` + `/proc/sys/kernel/core_pattern`），或用 `faulthandler`+`PYTHONFAULTHANDLER` 结合 gdb 拿 C++ 栈；
+2. 同时复核 `num_gpu_blocks_override` 在 nvfp4 下的容量公式（若能修好，可用小 KV 池在几十次请求内完成 save→evict→load 的闭环验证）；
+3. 以上任一修好后，跑完整 save→重启→load，验收 `Get > 0` 且同内容请求显著快于冷启。
