@@ -150,3 +150,40 @@ Mooncake master 在 `gpu33`，六个节点各起一个 `mooncake_client`（64 GB
 1. 修 `host_staging` 的 memcpy：核对 nvfp4 记录（528/288 B）的切片偏移与对齐，以及 staging buffer 的映射粒度（错误中 `size=26880` 与记录宽度的关系）。
 2. 用 `mode: embedded` 复测同一组合（不需要 staging，可先证明设备直连路径 OK，从而把缺陷范围锁定在 staging）。
 3. 修复后重跑本节的完整序列（save → 重启 → load），要求 `Get` 计数 > 0 且同内容请求耗时显著低于冷启。
+
+
+## 八、host staging 缺陷的定位进展（2026-12-04）
+
+### 已做的修复（已提交，单测通过）
+
+`host_staging.stage_out/commit_in` 原先假设所有载荷都在显存，一律发 D2H/H2D 拷贝。DeepSeek-V4.1 有 **host 驻留的 KV 组**（`group.host_resident` / `hisparse_host_num_blocks`），这些区域的 `data_ptr()` 是主机地址。修复：用 `cudaPointerGetAttributes` 判定对端指针类型，逐载荷选择拷贝方向（主机载荷走 `cudaMemcpyHostToHost`），并缓存判定结果；未知指针按 host 处理。
+- commit：`c000dbf182`，`tests/v1/kv_connector/unit/test_mooncake_store_host_staging.py` 新增 5 个用例，**文件内 18 passed**。
+
+### 但真机仍失败，且证据指向另一层
+
+在 6 节点 24 卡（nvfp4 + dummy + staging）上重跑，失败依旧，加了诊断后拿到关键数据：
+
+```
+cudaMemcpy failed (dst=0xfff0a4000000(type=0), src=0x4163350100(type=2),
+                   size=26880, kind=2): 1; staging base=0xfff0a4000000 capacity=1073741824
+```
+
+- `src` 类型 = 2（device）、`kind` = 2（D2H）→ **方向是对的**，说明方向修复生效；
+- `dst` 类型 = **0（未向 CUDA 注册的主机地址）**，且 `dst == staging base`（offset=0）—— 失败发生在**第一笔拷贝**。
+
+### 已排除的假设（都做了隔离复现）
+
+| 假设 | 复现 | 结果 |
+| --- | --- | --- |
+| mem pool 太小（512 MB 池 vs 1 GiB staging） | 同配比 4 次 1 GiB 分配 + 拷贝 | 地址互不重叠、rc=0 |
+| `register_buffer` 使地址失效 | 拷贝前/后对比 | rc 都是 0 |
+| libcudart 混用（进程内 3 份 `.so.13`） | 分别用 pip 版与 toolkit 版拷贝 | 都 rc=0 |
+
+### 尚未验证的下一步（唯一剩下的方向）
+
+真实 worker 进程里，`alloc_from_mem_pool` 返回的地址**是否落在 `setup_dummy` 为它映射的 SHM 窗口内**。需要在该进程内打印：
+1. `setup_dummy` 日志里的 SHM base 与长度（示例：`Successfully registered SHM via IPC, base: 0xfffdb0000000`）；
+2. `/proc/self/maps` 中该 base 的映射范围；
+3. `alloc_from_mem_pool` 返回值是否落在该范围内。
+
+若不在范围内，则 dummy 模式的「mem pool」与「staging buffer」语义被我们用错了（例如应按 client 侧偏移解释），修复点就从 staging 挪到 pool 的地址解释上。
