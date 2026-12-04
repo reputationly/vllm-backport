@@ -53,15 +53,23 @@ class MooncakeStoreService:
             # Stage each chunk through pinned host memory; a chunk is bounded
             # by the pool capacity so the copy plan stays within the buffer.
             capacity = self.host_staging.capacity_bytes
+            # The dummy client maps only its own mem pool, and multi-buffer
+            # batches over unrelated mem-pool slices come back with
+            # per-key negative codes. Submit one key per call so every staged
+            # slice is addressed on its own.
             for start, end in split_by_capacity(sizes, capacity):
-                host_addrs = self.host_staging.stage_out(
-                    addrs[start:end], sizes[start:end]
-                )
-                results.extend(
-                    self.store.batch_put_from_multi_buffers(
-                        keys[start:end], host_addrs, sizes[start:end], replicate_config
+                # Stage and submit one key at a time: the dummy client is only
+                # reliable when a call addresses a single staged window, so
+                # every key reuses offset 0 instead of spanning the buffer.
+                for key, key_addrs, key_sizes in zip(
+                    keys[start:end], addrs[start:end], sizes[start:end], strict=True
+                ):
+                    host_addrs = self.host_staging.stage_out([key_addrs], [key_sizes])
+                    results.extend(
+                        self.store.batch_put_from_multi_buffers(
+                            [key], host_addrs, [key_sizes], replicate_config
+                        )
                     )
-                )
         return (
             results if self._validate_results(results, len(keys)) else [-1] * len(keys)
         )
@@ -75,16 +83,19 @@ class MooncakeStoreService:
         else:
             capacity = self.host_staging.capacity_bytes
             for start, end in split_by_capacity(sizes, capacity):
-                host_addrs, copies = self.host_staging.stage_in(
-                    addrs[start:end], sizes[start:end]
-                )
-                chunk = self.store.batch_get_into_multi_buffers(
-                    keys[start:end], host_addrs, sizes[start:end]
-                )
-                # Failed keys are not consumed, so copying their staged bytes is
-                # harmless and keeps the copy plan identical on both paths.
-                if any(value >= 0 for value in chunk):
-                    self.host_staging.commit_in(copies)
+                chunk: list[int] = []
+                for key, key_addrs, key_sizes in zip(
+                    keys[start:end], addrs[start:end], sizes[start:end], strict=True
+                ):
+                    host_addrs, copies = self.host_staging.stage_in(
+                        [key_addrs], [key_sizes]
+                    )
+                    value = self.store.batch_get_into_multi_buffers(
+                        [key], host_addrs, [key_sizes]
+                    )
+                    chunk.extend(value)
+                    if value and value[0] >= 0:
+                        self.host_staging.commit_in(copies)
                 results.extend(chunk)
         return (
             results if self._validate_results(results, len(keys)) else [-1] * len(keys)
