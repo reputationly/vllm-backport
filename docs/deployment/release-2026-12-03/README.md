@@ -566,3 +566,47 @@ Worker_PP0_TP7 DEBUG ... Storing KV cache for 4 blocks (groups={4}) for request 
 | A. 关掉 `save_decode_cache`，只在驱逐时保存 | 若服务稳定，说明崩溃仅在「每请求保存」路径；可作为生产缓解 |
 | B. 缩小/轮换 staging 窗口并显式同步 | 排除 staged 载荷在 client 转发期间被复用的可能 |
 | C. 改用 embedded/standalone 并解决 GPUDirect | 治本但需要 A100+CX6Dx 的 GPUDirect 可用性验证 |
+
+
+## 二十、Mooncake 崩溃：已排除的假设清单与最终建议（2026-12-05）
+
+### 在 fork 线上逐项排除的假设（全部仍崩溃）
+
+| # | 假设 | 实验 | 结果 |
+| --- | --- | --- | --- |
+| 1 | 拷贝方向错（host 驻留 KV） | 按指针类型选方向 | 修复后 memcpy 错误归零，仍崩 |
+| 2 | 拷贝运行时 device 不一致 | `cudaSetDevice` 对齐 | 同上 |
+| 3 | staging 未页对齐/未注册 | 4KB 对齐 + `cudaHostRegister` | 同上 |
+| 4 | 多 buffer 批量 | 逐 key 提交 | 同上 |
+| 5 | staging 与 mem pool 比例 | 256MB staging / 4GB pool | 仍崩 |
+| 6 | 每请求保存路径 | `save_decode_cache=false` | 仍崩 |
+| 7 | PP 阶段未持久化 | **当初结论有误**（只查了单节点）；全 6 节点复查后 PP0/1/2 都在保存 | 不成立 |
+| 8 | **extensible KV cache 与注册冲突**（fork 独有特性，旧线没有） | `--no-enable-extensible-kv-cache` | 仍崩（segfault 1，Keys 48） |
+| 9 | 换模式规避 | `standalone-store` | 启动即失败：`CUDA error: invalid argument` |
+| 10 | 换模式规避 | `embedded` | 短请求稳定；**压力测试下仍崩**（Keys 231 后） |
+
+### 崩溃的直接证据（不含推测）
+
+- 日志顺序：`Storing KV cache for 4 blocks (groups={4})` → `!!!!!!! Segfault encountered !!!!!!!`，即**崩溃在该次 save 内部的 mooncake client 调用期间**；
+- 我们的拷贝路径零错误（`cudaMemcpy failed=0`、`Failed to put=0`）；
+- 崩溃时无 Python 异常（加了 `os.write` 硬打印也只有下游 PP 对端关闭的连带错误）；
+- 同一份 mooncake client（0.3.14）在**旧线（现网）上工作正常**，读≈写。
+
+### 最终建议
+
+**1. 不改 mooncake 源码。** 理由：
+- 它是开源 C++/CUDA/RDMA 工程，我们用的是 PyPI 预编译 wheel，改动=自建编译链 + 与上游分叉；
+- 目前**无法证明**缺陷在 mooncake 内——同一份 client 在旧线正常，说明更可能是「fork 线 vLLM 侧与 connector 的交互」；
+- 上游已把 `dummy` 模式移除（只剩 embedded/standalone），我们维护的是已弃用路径。
+
+**2. 生产保持现状（旧线 + dummy + 我们的补丁）。** 现网 Mooncake 读写 ≈ 1:1，KV 复用真实生效，不该动。
+
+**3. 升级路线按收益排序：**
+
+| 选项 | Mooncake | nvfp4 | 评价 |
+| --- | --- | --- | --- |
+| 保持旧线 | ✅ 正常 | ❌ 不支持 | **当前推荐** |
+| fork 线 + Mooncake | ❌ 崩溃 | ✅ | 阻塞，不可用 |
+| fork 线 + 关 Mooncake | ❌ 失去复用 | ✅（+38.5% 容量） | 净收益大概率为负（失去 KV 复用的代价 > 容量收益） |
+
+**4. 若一定要继续攻：** 下一层手段是在 mooncake 源码里加日志重编译（唯一能进 client 内部的路径），成本高、周期长，且需要先接受与上游分叉。
