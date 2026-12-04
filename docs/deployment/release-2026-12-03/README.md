@@ -368,3 +368,31 @@ fork 线上 `MooncakeStoreConnector` 与 PP>1 的集成不完整：
 | DSv4.1（TP8×PP3）迁 fork 线并启用 Mooncake | **KV 复用静默失效**，每次请求全量重算 prefill |
 | 任何 PP=1 的模型（如 Qwen TP4） | 不受此缺口影响（可正常命中） |
 | 我们的 staging 补丁 | 功能已验证字节级正确，可保留 |
+
+
+## 十四、最终定位：dummy + host staging 的规模上限在 mooncake client 内部（2026-12-04）
+
+用 `docs/deployment/tools/staging_stress_probe.py`（真实 dummy store，不经过 vLLM）逐级加大 key 数：
+
+| 组合 | put | get | 数据一致 | 退出 |
+| --- | --- | --- | --- | --- |
+| 1 key × 8 MB | ✅ `[0]` | ✅ | ✅ | **干净退出** |
+| 2 key × 1 MB | ✅ | ✅ | ✅ | 退出期 segfault |
+| 4 key × 1 MB | ✅ | ✅ | ✅ | 退出期 segfault |
+| 8 key × 1 MB | ✅ 全 0 | **get 阶段 segfault** | — | — |
+| 8 key × 8 MB | put 阶段 segfault | — | — | — |
+
+改成「逐 key 提交、复用同一 staging 窗口」后，4 key 可完整通过、8 key 仍在 get 阶段崩。
+
+### 结论
+
+1. **我们的 staging 逻辑正确**：能跑通的组合里，数据经 store 往返**逐字节一致**，per-key 返回码全 0；
+2. **规模上限来自 mooncake client 内部**：mem-pool 切片数量一多就发生内存损坏（表现为任意阶段 segfault，且会吞掉 Python 异常栈）；
+3. 一次真实 save 需要数百个 key（8K 上下文 ≈ 64 block × 7 group ≈ 448 key），**远超该上限**；
+4. 对照：**embedded / standalone-store 模式（不带 staging）在 441+ key 规模下稳定**。
+
+### 因此
+
+- `mode: dummy` + `host_staging` 在 fork 线**不适合生产**：小规模能用、真实负载必崩；
+- 正确的替代是 **`standalone-store`（或 `embedded`）**，让 rank 直接注册设备 KV，不需要 staging 这一层；
+- 我们的 staging 补丁（方向/device/对齐/注册/逐 key 提交）可作为**已知上限的应急路径**保留，但不应作为生产默认。
