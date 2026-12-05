@@ -1055,3 +1055,53 @@ docker run -d --name dsv --privileged --runtime nvidia --network host --ipc host
 可选解法（待验证）：降低 `--gpu-memory-utilization`、缩小 Mooncake mem pool/段、或改用 80GB 卡。
 
 **注意**：官方生产布置正是 **PP2 + 无 Mooncake**，即他们也用「不卸载 KV」换性能。若我们要 Mooncake，需要额外的显存预算规划。
+
+
+## 三十二、更正：现网 PP3 本来就有 12.5K tok/s；此前「Triton 慢 4.9 倍」是我们 dev launcher 自伤
+
+### 现网实测（同一 prompt 954,429 tokens，单流冷请求）
+
+现网 `newapi-A100-0021` / `10.0.0.229:40001`（镜像 `rep-backport-parity2-custom`，TP8×PP3，24 卡，fp8，Mooncake 开）：
+
+```
+TTF 76.4 s  →  prefill 12,493 tok/s
+```
+
+**比官方 nightly（85.0 s / 11,232）还快。**
+
+### 为什么现网快而我们的 dev 慢
+
+现网容器 env：`VLLM_MAX_STOP_STRINGS=64`、`VLLM_PP_LAYER_PARTITION=8,...`、**没有 `VLLM_DSV41_SM80_TRITON`** → 一直走**原生路径**。
+
+我们的 dev launcher（`ds_bench_nvfp4.sh` 等）带了 `-e VLLM_DSV41_SM80_TRITON=1` → 强制 Triton 回退 → 416 s。
+
+**这个开关是我们自己早期为了绕开「profile_run 卡死」加的，而那个卡死的真因是 `VLLM_MAX_STOP_STRINGS<16`（§30）。** 现网从来没有这个变量。
+
+### 更正后的全景
+
+| 配置 | 路径 | 卡数 | TTF | prefill |
+| --- | --- | --- | --- | --- |
+| **现网旧线 PP3（fp8 + Mooncake）** | 原生 | 24 | **76.4 s** | **12,493 tok/s** |
+| 官方 nightly PP2 | 原生 | 16 | 85.0 s | 11,232 |
+| fork 线 PP2（对方配置，fp8） | 原生 | 16 | 84.7 s | 11,275 |
+| fork 线 PP2（nvfp4 + 前缀缓存） | 原生 | 16 | 85.8 s | 11,129 |
+| fork 线 PP2 | **Triton** | 16 | 416.4 s | 2,292 |
+| fork 线 PP3 | **Triton** | 24 | 416.7 s | 2,291 |
+| fork 线 PP3 | 原生 | 24 | **启动失败** | — |
+
+### §28 形态对比结论需要重做
+
+§28 的「PP1 OOM / PP2 与 PP3 吞吐相同 / PP4 不支持」**全部是在 Triton 路径上测的**，不能作为部署形态依据，应以原生路径重测。
+
+### fork 线当前唯一的真实差距：PP3 原生起不来
+
+fork 线 PP3 原生多次尝试（fp8 / nvfp4、带与不带 dspark）均在 warmup 阶段失败，worker 侧拿到的是：
+
+```
+c10::DistNetworkError ...  (frame #2: c10::DistNetworkError::DistNetworkError)
+RuntimeError: Worker failed with error ''
+```
+
+即 **NCCL/gloo 分布式初始化阶段的网络错误**（不是 kernel、不是显存）。同一批 6 个节点跑 Triton PP3 正常，说明节点本身没问题，问题在 fork 线原生路径的 PP3 初始化。
+
+**结论**：fork 线要追平现网 PP3 的 76.4 s，必须先解决这个 PP3 原生网络初始化失败；在解决前，fork 线只能用 PP2（16 卡）达到 ≈85 s，比现网慢约 10%。
