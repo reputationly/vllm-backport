@@ -45,6 +45,7 @@ from vllm.entrypoints.openai.chat_completion.protocol import (
 )
 from vllm.entrypoints.openai.chat_completion.sampling_policy import (
     policy_for,
+    profile_gate_enabled as vendor_profile_enabled,
     set_active_profile,
 )
 from vllm.entrypoints.openai.chat_completion.stream_processor import (
@@ -191,15 +192,6 @@ class OpenAIServingChat(GenerateBaseServing):
         # One model per process, so the request gate can read the profile from
         # module state instead of threading it through every validator.
         set_active_profile(self.sampling_policy)
-        if (
-            self.sampling_policy is not None
-            and self.sampling_policy.requires_stop_strings
-            and envs.VLLM_MAX_STOP_STRINGS < 16
-        ):
-            raise ValueError(
-                f"VLLM_MAX_STOP_STRINGS must be at least 16 to serve a model "
-                f"with a vendor API profile (got {envs.VLLM_MAX_STOP_STRINGS})"
-            )
         mc = self.model_config
         self.override_max_tokens = (
             self.default_sampling_params.get("max_tokens")
@@ -1212,7 +1204,8 @@ class OpenAIServingChat(GenerateBaseServing):
                     output.finish_reason,
                     request,
                     bool(message.tool_calls),
-                    profiled=self.sampling_policy is not None,
+                    profiled=self.sampling_policy is not None
+                    and vendor_profile_enabled(),
                     legacy_functions=bool(
                         getattr(
                             getattr(request, "_vendor_state", None),

@@ -726,3 +726,75 @@ def test_policy_lookup_by_architecture():
     assert sp.policy_for(cfg("minimax_m3_vl")) is sp.MINIMAX_M3
     assert sp.policy_for(cfg("llama")) is None
     assert sp.policy_for(SimpleNamespace()) is None
+
+
+# ---------------------------------------------------------------------------
+# deployment validation (runs before the engine starts)
+# ---------------------------------------------------------------------------
+
+
+def _hf(model_type: str, architecture: str):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(model_type=model_type, architectures=[architecture])
+
+
+def _enable_gate(monkeypatch, max_stop_strings: int) -> None:
+    from vllm.entrypoints.openai.chat_completion import sampling_policy as sp
+
+    monkeypatch.setattr(sp.envs, "VLLM_MAX_STOP_STRINGS", max_stop_strings, raising=False)
+    monkeypatch.setattr(sp.envs, "VLLM_VENDOR_SAMPLING_POLICY", True, raising=False)
+    monkeypatch.setattr(sp.envs, "VLLM_VENDOR_API_PROFILE", True, raising=False)
+
+
+@pytest.mark.parametrize(
+    ("model_type", "architecture", "required"),
+    [
+        ("deepseek_v41", "DeepseekV41ForCausalLM", 16),
+        ("qwen4_exp", "Qwen4ExpForCausalLM", 64),
+    ],
+)
+def test_deployment_rejects_too_few_stop_strings(
+    monkeypatch, model_type, architecture, required
+):
+    """Each family declares its own minimum; the check runs at startup."""
+    from vllm.entrypoints.openai.chat_completion import sampling_policy as sp
+
+    _enable_gate(monkeypatch, required - 1)
+    with pytest.raises(ValueError, match=f"at least {required}"):
+        sp.validate_deployment(
+            _hf(model_type, architecture), reasoning_parser="deepseek_v41"
+        )
+
+
+@pytest.mark.parametrize(
+    ("model_type", "architecture"),
+    [("minimax_m3", "MiniMaxM3ForCausalLM"), ("glm5_moe", "Glm5NextForCausalLM")],
+)
+def test_deployment_requires_nothing_from_families_without_stop_rules(
+    monkeypatch, model_type, architecture
+):
+    """MiniMax drops ``stop`` and GLM has no measured rule: no env requirement."""
+    from vllm.entrypoints.openai.chat_completion import sampling_policy as sp
+
+    _enable_gate(monkeypatch, 0)
+    sp.validate_deployment(_hf(model_type, architecture), reasoning_parser=None)
+
+
+def test_deployment_skips_everything_when_the_gate_is_off(monkeypatch):
+    from vllm.entrypoints.openai.chat_completion import sampling_policy as sp
+
+    _enable_gate(monkeypatch, 0)
+    monkeypatch.setattr(sp.envs, "VLLM_VENDOR_API_PROFILE", False, raising=False)
+    sp.validate_deployment(
+        _hf("deepseek_v41", "DeepseekV41ForCausalLM"), reasoning_parser=None
+    )
+
+
+def test_qwen_deployment_requires_a_reasoning_parser(monkeypatch):
+    """Without --reasoning-parser the answer budget cannot be located."""
+    from vllm.entrypoints.openai.chat_completion import sampling_policy as sp
+
+    _enable_gate(monkeypatch, 64)
+    with pytest.raises(ValueError, match="reasoning parser"):
+        sp.validate_deployment(_hf("qwen4_exp", "Qwen4ExpForCausalLM"), reasoning_parser=None)

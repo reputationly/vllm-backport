@@ -236,6 +236,27 @@ async def run_server_worker(
         sock.close()
 
 
+def _validate_vendor_deployment(args) -> None:
+    """Reject deployments that cannot serve this model's vendor API profile.
+
+    Runs before the engine is built: a missing VLLM_MAX_STOP_STRINGS used to
+    surface only after every worker had loaded its weights, which on a
+    multi-node deployment looks like a hang.
+    """
+    from vllm.entrypoints.openai.chat_completion.sampling_policy import (
+        validate_deployment,
+    )
+    from vllm.transformers_utils.config import get_config
+
+    hf_config = get_config(
+        args.model,
+        trust_remote_code=args.trust_remote_code,
+        revision=args.revision,
+        code_revision=args.code_revision,
+    )
+    validate_deployment(hf_config, reasoning_parser=getattr(args, "reasoning_parser", None))
+
+
 def main():
     import uvloop
 
@@ -257,6 +278,7 @@ def main():
     args = parser.parse_args()
     configure_logging_from_args(args)
     validate_parsed_serve_args(args)
+    _validate_vendor_deployment(args)
 
     uvloop.run(run_server(args))
 
