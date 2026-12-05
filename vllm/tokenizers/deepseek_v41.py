@@ -300,8 +300,9 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
                 or (isinstance(effort, str) and effort in REASONING_EFFORT_MAPPINGS)
             ):
                 raise ValueError(
-                    "DeepSeek V4.1 reasoning_effort must be low, high, max, "
-                    "or an integer within [1, 100] in chat_template_kwargs"
+                    "DeepSeek V4.1 reasoning_effort must be one of "
+                    f"{sorted(REASONING_EFFORT_MAPPINGS)}, or an integer within "
+                    "[1, 100] in chat_template_kwargs"
                 )
 
             prompt = encode_messages(
