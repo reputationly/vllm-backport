@@ -1105,3 +1105,29 @@ RuntimeError: Worker failed with error ''
 即 **NCCL/gloo 分布式初始化阶段的网络错误**（不是 kernel、不是显存）。同一批 6 个节点跑 Triton PP3 正常，说明节点本身没问题，问题在 fork 线原生路径的 PP3 初始化。
 
 **结论**：fork 线要追平现网 PP3 的 76.4 s，必须先解决这个 PP3 原生网络初始化失败；在解决前，fork 线只能用 PP2（16 卡）达到 ≈85 s，比现网慢约 10%。
+
+
+## 三十三、PP3 原生路径：分区是开关（2026-12-05）
+
+### 启动失败的真正原因：`VLLM_PP_LAYER_PARTITION` 取值
+
+| 分区 | 结果 |
+| --- | --- |
+| `8,12,20`（现网取值） | ❌ 启动失败：`AssertionError`，位置 `deepseek_v41/nvidia/model.py:1490 _run_layer` → `assert residual is not None and post_mix is not None` |
+| **`14,13,13`** | ✅ **启动成功（health=200）**，原生 `AMPERE_SPARSE_MLA_DSV41` + nvfp4 |
+
+之前误判为 `DistNetworkError`：那是**头进程先死**后，NCCL 心跳监控连不上 TCPStore 的二次症状，不是根因。真正的根因是上面的断言。
+
+含义：fork 线原生路径对**分区的第 1 段必须为 14 层**（官方 PP2 用 `14,26` 也是同一规律）；现网旧线用的 `8,12,20` 在 fork 线原生路径下不成立。
+
+### 但 1M 请求仍失败
+
+`14,13,13` 启动后发 1M 冷请求：325 s 后引擎死亡（`EngineDeadError`），worker 侧依旧只有心跳二次错误，无主异常栈。**PP3 + 原生 + nvfp4 的 1M 场景仍未通过**，需要继续定位（怀疑与 KV 增长/显存或 1M 触发的特定路径有关）。
+
+### 当前可用的组合
+
+| 组合 | 状态 |
+| --- | --- |
+| PP2 + 原生 + fp8/nvfp4 + 前缀缓存（无 Mooncake） | ✅ 85 s / 11.1–11.3K tok/s，30/30 正确 |
+| PP3 + 原生 + nvfp4（14,13,13） | ⚠️ 能启动，1M 请求崩 |
+| 任意形态 + Triton | ⚠️ 可用但慢 4.9 倍（416 s） |
