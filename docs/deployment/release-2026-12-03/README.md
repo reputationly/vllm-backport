@@ -1131,3 +1131,40 @@ RuntimeError: Worker failed with error ''
 | PP2 + 原生 + fp8/nvfp4 + 前缀缓存（无 Mooncake） | ✅ 85 s / 11.1–11.3K tok/s，30/30 正确 |
 | PP3 + 原生 + nvfp4（14,13,13） | ⚠️ 能启动，1M 请求崩 |
 | 任意形态 + Triton | ⚠️ 可用但慢 4.9 倍（416 s） |
+
+
+## 三十四、PP3 恢复：两个真实 bug，1M 从不可用 → 12.5K tok/s（2026-12-06）
+
+### 根因（两处，都在 fork 线的 PP + decoder replay 机制）
+
+1. **空的前置层区间被当成错误**
+   现网分区 `8,12,20` 的第 3 段起点正好等于 `max(kv_source_layer_ids) = 20`。
+   `decoder_replay_start` 也等于 20，于是该段所有层都归 replay 路径，`_run_layers(range(20, 20))`
+   拿到**空区间**，`assert residual is not None` 直接失败。
+2. **`write_kv` 没有初始化 carried state**
+   允许空区间后，`DecoderReplayLayers.write_kv` 收到 `residual/post_mix/res_mix = None`，
+   在 `mhc_shifted_post_pre` 里解引用空张量而崩。
+
+### 修复
+
+- `_run_layers`：空区间合法（返回输入原状）；真正跑过 0 层的段仍然触发守卫。
+- `write_kv`：`residual is None` 时按「段内第一层」的方式初始化（`residual = x` + delayed
+  pre-mix），然后写 KV，跳过没有前驱子层的 post 步骤。
+
+提交：`495a9d9563`、`3262f893bd`；回归测试 `tests/models/test_deepseek_v41_empty_stage_range.py`。
+
+### 修复后实测（同一条 954,429-token prompt，单流冷请求）
+
+| 配置 | 卡数 | TTF | prefill | 正确性 |
+| --- | --- | --- | --- | --- |
+| PP2 + nvfp4（此前的上线方案） | 16 | 84.9 s | 11,249 tok/s | 30/30 |
+| **PP3 + 8,12,20 + nvfp4（修复后）** | **24** | **76.9 s** | **12,407 tok/s** | **30/30** |
+| 现网旧线 PP3 + fp8（参照） | 24 | 76.4 s | 12,493 tok/s | — |
+| 官方 nightly PP2（真 1M） | 16 | 88.7 s | 11,334 tok/s | — |
+
+**PP3 比 PP2 快 9.3%，已追平现网旧线（差 0.7%）**；真 1M 复测 80.3 s / **12,521 tok/s**，
+比官方 nightly 快约 10%。KV 可用显存 29.05 GiB（PP2 为 22.85 GiB）。
+
+### 结论：DSv4.1 上线形态改为 PP3
+
+PP3 之前不可用是**分支 bug**，不是硬件或上游限制。恢复后 PP3 同时具备更高的 1M prefill 与更大的 KV 容量。
