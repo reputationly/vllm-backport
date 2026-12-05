@@ -129,7 +129,7 @@ def test_numeric_reasoning_effort(effort, budget):
     )
 
 
-@pytest.mark.parametrize("effort", ["medium", "minimal", -1, 0, 101, True, 1.5, []])
+@pytest.mark.parametrize("effort", ["ultra2", "highest", -1, 0, 101, True, 1.5, []])
 def test_invalid_effort_is_a_request_error(effort):
     with pytest.raises(ValueError, match="reasoning_effort"):
         render([{"role": "user", "content": "question"}], reasoning_effort=effort)
@@ -855,3 +855,57 @@ def test_rendering_does_not_modify_the_request():
     _TOK.apply_chat_template(messages, tools=tools, tokenize=True)
     # Same content as the deep copy taken before rendering.
     assert (messages, tools) == expected
+@pytest.mark.parametrize(
+    ("effort", "budget"),
+    [
+        ("minimal", 50),
+        ("low", 50),
+        ("medium", 75),
+        ("high", 75),
+        ("xhigh", 75),
+        ("max", 100),
+    ],
+)
+def test_every_accepted_effort_alias_reaches_the_template(effort, budget, monkeypatch):
+    """End-to-end: a request the API layer accepts must render a budget.
+
+    The vendor gate admits these seven aliases, so the tokenizer has to map all
+    of them; otherwise the request 500s after passing validation.
+    """
+    monkeypatch.delenv("VLLM_VENDOR_API_PROFILE", raising=False)
+
+    request = ChatCompletionRequest(
+        model="deepseek-v4-1-flash",
+        messages=[{"role": "user", "content": "question"}],
+        reasoning_effort=effort,
+    )
+    params = request.build_chat_params(None, "string")
+
+    rendered = get_deepseek_v41_tokenizer(FakeHfTokenizer()).apply_chat_template(
+        [{"role": "user", "content": "question"}],
+        tokenize=False,
+        **params.chat_template_kwargs,
+    )
+
+    assert f"Reasoning Effort: {budget} " in rendered, rendered
+
+
+def test_ultra_alias_reaches_the_template_via_template_kwargs(monkeypatch):
+    """``ultra`` is not in the API's ReasoningEffort literal; it is reachable
+    through chat_template_kwargs and must still map to 100."""
+    monkeypatch.delenv("VLLM_VENDOR_API_PROFILE", raising=False)
+
+    request = ChatCompletionRequest(
+        model="deepseek-v4-1-flash",
+        messages=[{"role": "user", "content": "question"}],
+        chat_template_kwargs={"reasoning_effort": "ultra"},
+    )
+    kwargs = request.resolved_template_kwargs()
+
+    rendered = get_deepseek_v41_tokenizer(FakeHfTokenizer()).apply_chat_template(
+        [{"role": "user", "content": "question"}],
+        tokenize=False,
+        **kwargs,
+    )
+
+    assert "Reasoning Effort: 100 " in rendered, rendered
