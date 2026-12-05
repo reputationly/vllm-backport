@@ -610,3 +610,33 @@ Worker_PP0_TP7 DEBUG ... Storing KV cache for 4 blocks (groups={4}) for request 
 | fork 线 + 关 Mooncake | ❌ 失去复用 | ✅（+38.5% 容量） | 净收益大概率为负（失去 KV 复用的代价 > 容量收益） |
 
 **4. 若一定要继续攻：** 下一层手段是在 mooncake 源码里加日志重编译（唯一能进 client 内部的路径），成本高、周期长，且需要先接受与上游分叉。
+
+
+## 二十一、按你的纠正重做判定：staging 假设尚未被证明（2026-12-05）
+
+### 撤回的三个结论
+
+1. **「两条线连接器逐文件一致」→ 错。** 实测行数：旧线 `mooncake/store/`（connector 411 / coordinator 465 / data 880 / worker 2887），fork 线 `mooncake_store/`（483 / 395 / 433 / 3100 + layout 870）。我此前比的是 `origin/master`（fork-tip 基线）与 `backport/master`，等于自己跟自己比。
+2. **「不崩了说明 staging 是崩溃源」→ 不成立。** 关闭 staging 后 `Keys=0`、`_handle_request` 调用次数为 0，即**一次 put 都没发生**，崩溃路径根本没跑到。A1→A2 的加速来自 vLLM 自身的 GPU 前缀缓存。
+3. **`num_segments=0` 是异常 → 错。** 该计数只在 HiSparse（`use_group_regions`）分支累加；§19 中确实保存成功的那次运行也打印同一行 `num_groups=5, num_segments=0 (host=0, device=0)`。判断注册是否生效应看 `len(self._device_regions)`。
+
+### 本轮新测到的实际卡点
+
+在「dummy + 无 staging + 直接设备注册」配置下：
+
+| 观测 | 数值 | 含义 |
+| --- | --- | --- |
+| `DIAG meta: reqs=1 can_save=1 ... save_decode=True groups=5` | **10 次** | **scheduler 侧确实产出了 save 任务** |
+| `DIAG handle_request`（worker.py:891 保存处理器） | **0 次** | save 任务**没有到达 worker 的保存处理器** |
+| `DIAG save keys` / `Storing KV cache` | 0 | 同上 |
+| master `Keys` | 0 | 库中无数据 |
+
+即：**阻塞点从 scheduler 下移到了 worker 的分发链**（`request_queue.put` → `run()` → `_handle_request`）。
+
+### 下一步（明确的单点）
+
+在 `worker.py:469` 的 `request_queue.put(request)` 与 `run()` 消费处各加一条 INFO，确认：
+- 任务是否被 enqueue（哪个 rank、哪个 store_job_id）；
+- 发送线程是否在运行、是否被 `store_job_id` 的 pin 逻辑拦下。
+
+在此之前，**不能宣称「staging 是崩溃源」，也不能宣称「改为直接设备注册就修好了」**。
