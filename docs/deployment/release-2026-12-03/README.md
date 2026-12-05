@@ -914,3 +914,35 @@ nvfp4 的 prefill 吞吐与 fp8 相当（略快 1.4%，长度差异需折算）�
 | Qwen3.8 | TP2×PP4 | health=200，KV 保存 **64 keys** | ✅ |
 
 master `Keys` 累计 24,156。MM/Qwen 的 load 正确性（重启后 crc 比对）待补。
+
+
+## 二十九、与官方 nightly 生产环境的实测对比（2026-12-05）
+
+对方环境：`dsv41-01`…（4 节点 × 4×A100-PCIE-40GB = 16 卡），镜像 `vllm/vllm-openai:nightly-3d7020db`，
+接口 `http://192.168.1.27:8000/v1`，模型 `deepseek-v4.1-flash`。
+
+配置：**TP8 × PP2、nnodes 4、max-model-len 1048576、max-num-seqs 16、`kv_cache_dtype=auto`、
+`--speculative-config {"method":"dspark","num_speculative_tokens":5}`、`VLLM_PP_LAYER_PARTITION` 已设、无 Mooncake**。
+
+### 同一负载对比（1M 冷请求、单流）
+
+| | prompt tokens | TTF | prefill 吞吐 | TPOT |
+| --- | --- | --- | --- | --- |
+| **官方 nightly（TP8×PP2, 16 卡）** | 954,429 | **85.0 s** | **11,232 tok/s** | 6.8 ms |
+| **官方 nightly（复测，真 1M）** | 1,005,744 | **88.7 s** | **11,334 tok/s** | 7.8 ms |
+| **我们的 fork 线（TP8×PP2, 16 卡, nvfp4, 无 spec）** | 954,429 | 416.4 s | **2,292 tok/s** | 11.6 ms |
+| 我们的 fork 线（TP8×PP3, 24 卡, nvfp4） | 954,429 | 416.7 s | 2,291 tok/s | 10.5 ms |
+
+**差距：1M 冷 prefill 官方快约 4.9 倍**（11.3K vs 2.3K tok/s）。解码 TPOT 官方也更好（7.8 vs 11.6 ms，含 dspark 投机解码）。
+
+### 差距归因（待验证的假设）
+
+1. **注意力/线性层实现**：官方走原生 ampere 包（`specialized_decode/ampere`，FlashInfer sparse MLA + CuTe + `BF16Mxfp8LinearMethod` + `DeferringMarlinExperts` + MXFP4 indexer），我们被迫走 Triton 回退（`ampere_sparse.py`）。
+2. **投机解码**：对方开了 dspark k=5，主要影响 TPOT，不解释 prefill 差距。
+3. **KV dtype 不是原因**：对方 `auto`、我们 `nvfp4`，两者 prefill 计算量相同。
+
+### 关键含义
+
+- 之前「原生 ampere 包在我们集群上 profile_run 卡死」的判断需要**重做**：对方是**同为 A100-PCIE-40GB、同样 16 卡 TP8×PP2**，原生路径跑得很好。
+- 因此我们 fork 线的价值假设（"上游原生包在我们的拓扑上不可用"）**很可能不成立**，真正的瓶颈是我们自己走 Triton 回退。
+- 下一步应优先：用**对方的完整配置**（PP2 + `VLLM_PP_LAYER_PARTITION` + dspark + 官方镜像）在我们节点上复现，定位当初卡死的具体原因。
