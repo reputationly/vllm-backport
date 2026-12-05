@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
 import copy
+from array import array
 import functools
 import hashlib
 import json
@@ -10,7 +11,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import regex as re
@@ -123,27 +124,34 @@ def _segment_key(segment: str) -> bytes:
 
 
 class _SegmentTokenCache:
-    """LRU cache of chunk token ids, bounded by total cached tokens."""
+    """LRU cache of chunk token ids, bounded by total cached tokens.
+
+    Ids are stored as ``array('I')`` rather than ``list[int]``: a Python int
+    costs ~28 bytes plus an 8-byte pointer, so the default 50M-token budget
+    would pin ~2GB of RSS per API process, and every extra API process doubles
+    it. Token ids are unsigned 32-bit, so the array is exact.
+    """
 
     def __init__(self, capacity: int) -> None:
         self._capacity = capacity
-        self._items: OrderedDict[bytes, list[int]] = OrderedDict()
+        self._items: OrderedDict[bytes, array[int]] = OrderedDict()
         self._tokens = 0
         self._lock = threading.Lock()
 
-    def get(self, key: bytes) -> list[int] | None:
+    def get(self, key: bytes) -> array[int] | None:
         with self._lock:
             ids = self._items.get(key)
             if ids is not None:
                 self._items.move_to_end(key)
             return ids
 
-    def put(self, key: bytes, ids: list[int]) -> None:
+    def put(self, key: bytes, ids: Sequence[int]) -> None:
         with self._lock:
             if key in self._items:
                 return
-            self._items[key] = ids
-            self._tokens += len(ids)
+            stored = array("I", ids)
+            self._items[key] = stored
+            self._tokens += len(stored)
             while self._tokens > self._capacity and self._items:
                 _, evicted = self._items.popitem(last=False)
                 self._tokens -= len(evicted)

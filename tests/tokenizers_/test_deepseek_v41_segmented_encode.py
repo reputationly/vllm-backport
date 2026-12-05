@@ -88,11 +88,29 @@ def test_segment_cache_evicts_least_recently_used():
     cache = _SegmentTokenCache(capacity=4)
     cache.put(b"a", [1, 2])
     cache.put(b"b", [3, 4])
-    assert cache.get(b"a") == [1, 2]
+    assert list(cache.get(b"a")) == [1, 2]
     cache.put(b"c", [5, 6])  # a is now most recently used, b is evicted
     assert cache.get(b"b") is None
-    assert cache.get(b"a") == [1, 2]
-    assert cache.get(b"c") == [5, 6]
+    assert list(cache.get(b"a")) == [1, 2]
+    assert list(cache.get(b"c")) == [5, 6]
+
+
+def test_segment_cache_stores_ids_as_compact_arrays():
+    """A list[int] costs ~40 bytes per token; the default budget is 50M tokens,
+    so the cache must keep 4-byte entries instead."""
+    from array import array
+
+    cache = _SegmentTokenCache(capacity=4)
+    cache.put(b"a", [1, 2])
+
+    stored = cache.get(b"a")
+    assert isinstance(stored, array)
+    assert stored.itemsize == 4
+
+    # Eviction still counts tokens, not entries.
+    cache.put(b"b", [3, 4, 5])
+    assert cache.get(b"a") is None  # 2 + 3 > capacity 4
+    assert list(cache.get(b"b")) == [3, 4, 5]
 
 
 def test_segmented_encode_keeps_ids_when_cache_evicts():
