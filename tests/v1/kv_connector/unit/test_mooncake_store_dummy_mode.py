@@ -143,3 +143,36 @@ def test_staging_pool_rejects_a_failed_mem_pool_allocation(monkeypatch):
 
     with pytest.raises(RuntimeError, match="alloc_from_mem_pool"):
         host_staging.HostStagingPool(_MemPoolStore(addr=0), 4096, from_mem_pool=True)
+
+
+def _extra_config(**overrides):
+    """Minimal kv_connector_extra_config for staging validation tests."""
+    base = {"save_decode_cache": True}
+    base.update(overrides)
+    return base
+
+
+def test_dummy_mode_rejects_host_staging():
+    """host_staging would re-enable the vLLM-side pool the client makes redundant."""
+    from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker import (
+        MooncakeStoreWorker,
+    )
+
+    with pytest.raises(ValueError, match="host_staging is no longer supported"):
+        MooncakeStoreWorker._parse_host_staging_bytes(
+            _extra_config(host_staging=True, host_staging_bytes="1GB")
+        )
+
+
+def test_default_config_disables_host_staging():
+    """Without an explicit request the staging capacity must be zero, so the
+    connector registers device KV tensors with the store client instead."""
+    from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker import (
+        MooncakeStoreWorker,
+    )
+
+    assert MooncakeStoreWorker._parse_host_staging_bytes(_extra_config()) == 0
+    assert (
+        MooncakeStoreWorker._parse_host_staging_bytes(_extra_config(host_staging=False))
+        == 0
+    )
