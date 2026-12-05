@@ -1487,6 +1487,11 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                 if self.use_sequence_parallel:
                     previous_aux = sp_all_gather(previous_aux)[:full_num_tokens]
                 aux_hidden_by_layer[idx] = previous_aux
+        if len(layer_ids) == 0:
+            # A stage that begins exactly at the last KV-source layer owns no
+            # layers before the replay cut, so the decoder replay path runs
+            # every local layer and initializes the carried state itself.
+            return hidden_states, residual, post_mix, res_mix, pre_mix
         assert residual is not None and post_mix is not None
         assert res_mix is not None and pre_mix is not None
         return hidden_states, residual, post_mix, res_mix, pre_mix
