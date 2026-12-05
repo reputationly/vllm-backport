@@ -640,3 +640,50 @@ Worker_PP0_TP7 DEBUG ... Storing KV cache for 4 blocks (groups={4}) for request 
 - 发送线程是否在运行、是否被 `store_job_id` 的 pin 逻辑拦下。
 
 在此之前，**不能宣称「staging 是崩溃源」，也不能宣称「改为直接设备注册就修好了」**。
+
+
+## 二十二、验收进展：save/load 都通了，但输出不一致（2026-12-05）
+
+### 先纠正我自己的诊断 bug（你的判断正确）
+
+我加的 `DIAG handle_request` 用了 `self.pp_rank`，而 `_handle_request` 属于 `KVCacheStoreSendingThread`（worker.py:531），`pp_rank` 只定义在 `MooncakeStoreWorker`（1651）。因此每次 save 都在**调用 mooncake 之前**抛 `AttributeError`，被 `run()` 的 `except` 吞掉 → 上一轮「`_handle_request` 0 次、`Keys=0`」全是**诊断自身造成的假象**。已删除该行，`DIAG save keys` 也去掉了 `pp_rank`。
+
+### 验收第 1 步：通过（dummy + **无 staging** + 直接设备注册）
+
+| 检查项 | 结果 |
+| --- | --- |
+| `DIAG save keys` | **40 次**（每次 8 个 key） |
+| `has no attribute 'pp_rank'` | 0 |
+| `Error in KVCacheStoreSendingThread` | 0 |
+| `Failed to put key` / `batch_put failed` | 0 |
+| master `Keys` | 0 → **1544** |
+
+即：**去掉 vLLM 侧 staging、让 mooncake 自己处理设备缓冲，save 路径可以正常工作。**
+
+### 验收第 2 步：读回生效，但输出不一致
+
+重启服务（清空 GPU 前缀缓存）后发同一条 65,500-token prompt：
+
+| 指标 | 结果 |
+| --- | --- |
+| `kvpool hit tokens` | **65,408**（整段命中） |
+| master `Get` | **2.40/2.40 success, Item=1264.76**（>0 ✅） |
+| 输出相似度（贪心解码，与重启前对比） | **0.349** ❗ |
+| 耗时 | 重启前 2.9s（GPU 缓存）→ 重启后 10.6s（从 store 加载） |
+
+**结论：store 读回链路是通的，但读回的 KV 与重算的 KV 不等价。**
+
+### 这个结果还不能直接定性
+
+存在混淆因素：该 store 里还有**此前 staging 版本运行时写入的 key**（累计 1590 个），命中到的是哪一版数据无法区分。因此下一步必须：
+
+1. **清空 store**（`remove_all` 或重启 master）；
+2. 在**无 staging** 配置下跑一次长 prompt（只写这一版数据）；
+3. 重启服务 → 再跑同一 prompt → 比较输出。
+
+若此时输出一致 → 说明此前的不一致来自旧版数据，无 staging 路径是正确的；
+若仍不一致 → 说明**读回的 KV 本身有误**，这将是现网同类风险在 fork 线上的实证（对应你提出的「共享池/加载正确性」隐患），必须继续查。
+
+### 尚未做（验收第 3 步）
+
+复现原崩溃负载（nvfp4 + PP3 + 16 接收线程 + 灌入 40 万 token 以上）并保持稳定 —— 只有这一步通过，"staging 层是崩溃源"才成立。
