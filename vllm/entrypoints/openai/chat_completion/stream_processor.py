@@ -126,7 +126,12 @@ class ChatStreamProcessor:
         if delta is not None and self.policy is not None:
             delta = self._apply_profile_output(delta)
 
-        self._count_answer_tokens()
+        was_spent = self.budget_spent
+        self._count_answer_tokens(delta_token_ids)
+        if was_spent:
+            # The budget was already spent before this chunk: the engine is
+            # shutting down, so drop whatever tail it still emits.
+            delta = None
 
         if delta is not None:
             delta = maybe_filter_parallel_tool_calls(delta, self.request)
@@ -171,24 +176,28 @@ class ChatStreamProcessor:
             self.content_started = True
         return delta
 
-    def _count_answer_tokens(self) -> bool:
+    def _count_answer_tokens(self, delta_token_ids: list[int]) -> bool:
         """Track the answer-only budget (design D2) and report when it is spent.
 
-        Answer tokens are counted from the token IDs rather than the decoded
-        text: markdown answers stream in tiny whitespace-only chunks, which
-        would make a text-based count undershoot the budget.
+        Counted from the token IDs rather than the decoded text - markdown
+        answers stream in tiny whitespace-only chunks, which would make a
+        text-based count undershoot the budget - and counted incrementally:
+        re-walking the whole generation on every chunk is quadratic in the
+        number of thinking tokens, which stalls the API event loop on long
+        reasoning. The reasoning/answer boundary is crossed at most once.
         """
         if self.body_limit is None or self.budget_spent:
             return self.budget_spent
-        generated = self.generated_token_ids
-        if self.parser is None:
-            content_tokens = len(generated)
-        else:
-            content_tokens = len(generated) - min(
-                self.parser.count_reasoning_tokens(tuple(generated)), len(generated)
-            )
-        self.answer_tokens = content_tokens
-        if content_tokens >= self.body_limit and not self.budget_spent:
+        delta_ids = list(delta_token_ids)
+        if delta_ids and not self.answer_started:
+            if self.parser is None or self.parser.is_reasoning_end(list(delta_ids)):
+                self.answer_started = True
+                if self.parser is not None:
+                    delta_ids = self.parser.extract_content_ids(list(delta_ids))
+            else:
+                delta_ids = []
+        self.answer_tokens += len(delta_ids)
+        if self.answer_tokens >= self.body_limit:
             self.budget_spent = True
             self._abort_requested = True
         return self.budget_spent

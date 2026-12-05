@@ -1052,6 +1052,8 @@ class OpenAIServingChat(GenerateBaseServing):
         )
         generated: dict[int, list[int]] = {}
         prompt_logprobs = None
+        answer_tokens: dict[int, int] = {}
+        answer_started: dict[int, bool] = {}
         budget_spent = False
         last_res: RequestOutput | None = None
 
@@ -1072,19 +1074,24 @@ class OpenAIServingChat(GenerateBaseServing):
                 else:
                     final_res.add(res, aggregate=True)
                 for output in res.outputs:
-                    ids = as_list(output.token_ids)
-                    if not ids:
+                    index = output.index
+                    delta_ids = as_list(output.token_ids)
+                    if not delta_ids:
                         continue
-                    choice_ids = generated.setdefault(output.index, [])
-                    choice_ids.extend(ids)
-                    if answer_counter is None:
-                        content_tokens = len(choice_ids)
-                    else:
-                        content_tokens = len(choice_ids) - min(
-                            answer_counter.count_reasoning_tokens(tuple(choice_ids)),
-                            len(choice_ids),
-                        )
-                    if content_tokens >= body_limit:
+                    # Count incrementally: recounting the whole generation on
+                    # every chunk is quadratic in the thinking length.
+                    if not answer_started.get(index, answer_counter is None):
+                        if answer_counter is not None and not answer_counter.is_reasoning_end(
+                            list(delta_ids)
+                        ):
+                            continue
+                        answer_started[index] = True
+                        if answer_counter is not None:
+                            delta_ids = answer_counter.extract_content_ids(
+                                list(delta_ids)
+                            )
+                    answer_tokens[index] = answer_tokens.get(index, 0) + len(delta_ids)
+                    if answer_tokens[index] >= body_limit:
                         budget_spent = True
                 if budget_spent:
                     await self.engine_client.abort(request_id)
