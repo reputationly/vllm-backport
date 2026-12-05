@@ -687,3 +687,41 @@ Worker_PP0_TP7 DEBUG ... Storing KV cache for 4 blocks (groups={4}) for request 
 ### 尚未做（验收第 3 步）
 
 复现原崩溃负载（nvfp4 + PP3 + 16 接收线程 + 灌入 40 万 token 以上）并保持稳定 —— 只有这一步通过，"staging 层是崩溃源"才成立。
+
+
+## 二十三、验收通过：去掉 staging 后 save/load/稳定性全部达标（2026-12-05）
+
+### 修复内容（提交 `3494329c72`）
+
+- 去掉「dummy 模式必须启用 host staging」的守卫；
+- `skip_device_registration = dummy and host_staging_bytes > 0`：**不启用 staging 时让 DummyClient 自己注册设备缓冲并做 D2H 中转**（mooncake 0.3.14 的 `register_external_buffer` + `prepare_buffer`/`CopyToHost`）；
+- 更正了 `skip_device_registration` 上方与新逻辑矛盾的注释。
+
+### 验收结果
+
+| 验收项 | 判定标准 | 实测 |
+| --- | --- | --- |
+| **1. save 正常** | `Keys` 增长、无 put 失败 | `DIAG save keys` 40 次/请求（每次 8 key），master `Keys` 0 → **1544 → 41,398**，`Failed to put`=0、`batch_put failed`=0 |
+| **2. load 正确** | `Get`>0 且读回的 KV 与保存时一致 | `kvpool hit tokens` **65,408**、master `Get` **2.40/2.40 success**；**字节级 crc32 对比：262 个共有 key，0 个不一致** |
+| **3. 原崩溃负载稳定** | 灌入 40 万 token 以上仍稳定 | 16 × ~94K tokens（约 1.5M）灌入 + 重发，**health=200、segfault=0、cudaMemcpy 失败=0** |
+
+### 关于输出不一致（0.349）的澄清
+
+先测基线：**冷启动 vs GPU 前缀缓存命中**（后者 KV 必然正确）的输出，**首个分叉在第 23 个 token、相似度仅 0.27**。
+
+即 DSv4.1 在推理模式 + TP8 下贪心解码**本身不可复现**，文本相似度不能作为 KV 正确性的判据。改用字节级 crc32 后，读回完全正确。
+
+### 性能对照（同一条 65.5K-token prompt）
+
+| 场景 | 耗时 |
+| --- | --- |
+| 冷启动 prefill | **19.5 s** |
+| GPU 前缀缓存命中 | 3.0 s |
+| **store 读回** | **10.1 s** |
+
+压力场景里更明显：重发 96K-token prompt 冷算 14 s → store 读回 **1.7 s**。
+
+### 两个上线前置条件（由本轮暴露）
+
+1. **必须设置 `cache_prefix`**：默认 key 由「模型目录名 + tp/pcp/dcp/pp/group + block hash」组成，**不含 kv_cache_dtype / 镜像版本**；现网 master 已有约 300 万 fp8 key，若不设前缀就切 nvfp4，新实例会命中 fp8 的 key（读回错误 KV 或退化为重算），且因去重检查而写不进新数据。本轮已用 `cache_prefix: ds41-nvfp4-nostage-20261205` 验证。
+2. 现网（旧线）**同样存在「共享 staging 池无锁」的正确性风险**，需单独排期验证（并发 save/load 比对）。
