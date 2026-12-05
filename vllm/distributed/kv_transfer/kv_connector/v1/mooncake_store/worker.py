@@ -26,6 +26,7 @@ from typing import Any, Literal, TypeVar, cast
 
 import torch
 import zmq
+from packaging.version import InvalidVersion, Version
 
 import vllm.envs as envs
 from vllm.config import ModelConfig, VllmConfig
@@ -1530,13 +1531,12 @@ def _reused_transfer_engine() -> SharedMooncakeTransferEngine:
     return shared
 
 
-
 # The dummy client only learned to register external (device) buffers and stage
 # them into its own host buffer in 0.3.14; 0.3.13 can map shared memory only.
-MIN_MOONCAKE_DEVICE_BUFFER_VERSION = (0, 3, 14)
+MIN_MOONCAKE_DEVICE_BUFFER_VERSION = "0.3.14"
 
 
-def _mooncake_runtime_version() -> tuple[int, ...] | None:
+def _mooncake_runtime_version() -> Version | None:
     """Return the installed mooncake store client version, if importable."""
     from importlib import metadata
 
@@ -1545,14 +1545,10 @@ def _mooncake_runtime_version() -> tuple[int, ...] | None:
             raw = metadata.version(dist)
         except metadata.PackageNotFoundError:
             continue
-        parts: list[int] = []
-        for chunk in raw.split("."):
-            digits = "".join(ch for ch in chunk if ch.isdigit())
-            if not digits:
-                break
-            parts.append(int(digits))
-        if parts:
-            return tuple(parts)
+        try:
+            return Version(raw)
+        except InvalidVersion:
+            continue
     return None
 
 
@@ -1689,16 +1685,12 @@ class MooncakeStoreWorker:
         self._dummy_mode = store_config.mode == "dummy"
         if self._dummy_mode:
             version = _mooncake_runtime_version()
-            if version is None or version < MIN_MOONCAKE_DEVICE_BUFFER_VERSION:
+            if version is None or version < Version(MIN_MOONCAKE_DEVICE_BUFFER_VERSION):
                 raise ValueError(
                     "Mooncake dummy mode needs mooncake-transfer-engine >= "
-                    f"{'.'.join(map(str, MIN_MOONCAKE_DEVICE_BUFFER_VERSION))} "
-                    "to register device KV buffers; found "
-                    f"{'unknown' if version is None else '.'.join(map(str, version))}."
+                    f"{MIN_MOONCAKE_DEVICE_BUFFER_VERSION} to register device KV "
+                    f"buffers; found {'unknown' if version is None else version}."
                 )
-        # Mooncake 0.3.14's dummy client registers external (device) buffers and
-        # copies them to its own host buffer itself, so the vLLM-side staging
-        # layer is optional. Keep it only when explicitly requested.
 
         # Validate and create the custom memory pool before initializing the
         # store so failures cannot leak a partially initialized store handle.
@@ -1727,7 +1719,6 @@ class MooncakeStoreWorker:
         setup_mooncake_store(
             self.store, store_config, local_hostname, engine=shared_engine
         )
-
 
         preferred_segment = rdma_utils.get_configured_preferred_segment(extra_config)
         self.preferred_segment = preferred_segment
