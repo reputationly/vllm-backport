@@ -725,3 +725,37 @@ Worker_PP0_TP7 DEBUG ... Storing KV cache for 4 blocks (groups={4}) for request 
 
 1. **必须设置 `cache_prefix`**：默认 key 由「模型目录名 + tp/pcp/dcp/pp/group + block hash」组成，**不含 kv_cache_dtype / 镜像版本**；现网 master 已有约 300 万 fp8 key，若不设前缀就切 nvfp4，新实例会命中 fp8 的 key（读回错误 KV 或退化为重算），且因去重检查而写不进新数据。本轮已用 `cache_prefix: ds41-nvfp4-nostage-20261205` 验证。
 2. 现网（旧线）**同样存在「共享 staging 池无锁」的正确性风险**，需单独排期验证（并发 save/load 比对）。
+
+
+## 二十四、收口：改为拒绝配置 + crc 覆盖面实测（2026-12-05）
+
+### 1. `host_staging` 改为**硬拒绝**（提交 `a040437981`）
+
+上一版把设备注册做成了「staging 关掉才生效」，这意味着沿用现网配置（`host_staging=true`）会**静默回到刚证明会崩的路径**。现改为：
+
+- `_parse_host_staging_bytes()` 只要发现 `host_staging` 请求为真就 `raise ValueError`，报错明确指出「客户端自己做中转，请删掉 host_staging / host_staging_bytes」；
+- dummy 与非 dummy 模式一致拒绝（非 dummy 的 staging 同样是共享池无锁，且当前无部署需要）；
+- 顺带删除已成死代码的 `HostStagingPool` 构造、`host_staging_bytes` 字段、`skip_device_registration` 分支。
+- 新增 2 个单测（拒绝路径 + 默认关闭），单测文件共 **10 passed**。
+
+### 2. crc 覆盖面：我之前说「读回正确」说过头了
+
+对 262 个共有 key 做分布统计：
+
+| 维度 | 实际覆盖 |
+| --- | --- |
+| group | `{1:1, 2:2, 3:3, 4:256}` —— **group 0 完全未覆盖**，group 1–3 各仅 1–3 个 key |
+| pp_rank | **只有 0**（PP1/PP2 未覆盖） |
+| tp_rank | **只有 0**（TP1–7 未覆盖） |
+
+原因：crc 日志来自**单个节点**（gpu22）的 worker，而 PP/TP 的其他 rank 分布在另外 5 台节点上，日志没有被收集。
+
+**因此当前能证明的只有：group 4、tp_rank 0、pp_rank 0 这条窄路径读回字节一致。** 其余组与阶段的读回正确性尚未验证。
+
+### 3. 后续（8 卡同构复验清单，待执行）
+
+1. 配置与现网一致，仅两处改动：删 `host_staging`、加 `cache_prefix`；segment 64 GB、`VLLM_MOONCAKE_LOAD_RECV_THREADS=16`、KV dtype `nvfp4_ds_mla`；
+2. **从全部节点收集 crc 日志**，按 `(group, tp_rank, pp_rank)` 三维确认覆盖全部组与全部阶段；
+3. 压测 ≥ 30 分钟（此前的崩溃与负载相关，几轮请求不够）；
+4. 记录 `mooncake_client` RSS 与 master 内存（64 GB 段在 4 卡节点曾被 OOM killer 杀掉）；
+5. 回滚方案：关闭 `--kv-transfer-config` 即回到纯 nvfp4（已验证稳定）。
