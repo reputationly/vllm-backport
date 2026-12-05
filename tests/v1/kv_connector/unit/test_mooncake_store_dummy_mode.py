@@ -142,13 +142,31 @@ def test_default_config_is_accepted():
     )
 
 
-def test_dummy_mode_requires_mooncake_with_device_buffers(monkeypatch):
-    """The dummy client can only register device buffers from 0.3.14 on."""
+def test_prerelease_below_the_device_buffer_version_is_rejected(monkeypatch):
+    """0.3.13rc2 must not pass: a pre-release sorts below the final 0.3.14."""
+    from packaging.version import Version
+
     from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store import worker
 
-    monkeypatch.setattr(worker, "_mooncake_runtime_version", lambda: (0, 3, 13, 1))
-    version = worker._mooncake_runtime_version()
-    assert version < worker.MIN_MOONCAKE_DEVICE_BUFFER_VERSION
+    monkeypatch.setattr(
+        worker, "_mooncake_runtime_version", lambda: Version("0.3.13rc2")
+    )
+    assert worker._mooncake_runtime_version() < Version(
+        worker.MIN_MOONCAKE_DEVICE_BUFFER_VERSION
+    )
+
+
+def test_post_release_above_the_device_buffer_version_is_accepted(monkeypatch):
+    from packaging.version import Version
+
+    from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store import worker
+
+    monkeypatch.setattr(
+        worker, "_mooncake_runtime_version", lambda: Version("0.3.14.post1")
+    )
+    assert worker._mooncake_runtime_version() >= Version(
+        worker.MIN_MOONCAKE_DEVICE_BUFFER_VERSION
+    )
 
 
 def test_mooncake_version_parser_handles_suffixes(monkeypatch):
@@ -162,4 +180,8 @@ def test_mooncake_version_parser_handles_suffixes(monkeypatch):
         raise metadata.PackageNotFoundError(name)
 
     monkeypatch.setattr(metadata, "version", fake_version)
-    assert worker._mooncake_runtime_version() >= worker.MIN_MOONCAKE_DEVICE_BUFFER_VERSION
+    from packaging.version import Version
+
+    parsed = worker._mooncake_runtime_version()
+    assert parsed == Version("0.3.14.post1")
+    assert parsed >= Version(worker.MIN_MOONCAKE_DEVICE_BUFFER_VERSION)
