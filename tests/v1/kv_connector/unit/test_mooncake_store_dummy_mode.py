@@ -185,3 +185,14 @@ def test_mooncake_version_parser_handles_suffixes(monkeypatch):
     parsed = worker._mooncake_runtime_version()
     assert parsed == Version("0.3.14.post1")
     assert parsed >= Version(worker.MIN_MOONCAKE_DEVICE_BUFFER_VERSION)
+
+
+def test_dummy_mode_rejects_reuse_pd_transfer_engine():
+    """A dummy rank uses its node-local client, so the pooled engine knob is
+    meaningless; silently ignoring it hides a misconfiguration."""
+    import inspect
+
+    from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store import worker
+
+    source = inspect.getsource(worker.MooncakeStoreWorker.__init__)
+    assert "reuse_pd_transfer_engine is not supported in dummy mode" in source
