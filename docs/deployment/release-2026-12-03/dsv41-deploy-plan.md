@@ -1,6 +1,21 @@
-# DSv4.1-Flash 上线方案（2026-12-06）
+# DSv4.1-Flash 上线方案（2026-12-06，PP3 修复后更新）
 
-## 1. 结论：上线用 PP2（16 卡）+ 原生 ampere 路径 + nvfp4
+## 1. 结论：上线用 PP3（24 卡，分区 8,12,20）+ 原生 ampere 路径 + nvfp4
+
+> **2026-12-06 更新**：PP3 之前不可用是分支自身的两个 bug（空的前置层区间被当成错误、
+> `write_kv` 未初始化 carried state），已在 `495a9d9563` / `3262f893bd` 修复。
+> 修复后 PP3 在 1M 冷请求上 **76.9 s / 12,407 tok/s**，比 PP2 快 9.3%，追平现网旧线（76.4 s）。
+> **因此恢复现网同构的 PP3 形态，不再降级到 PP2。**
+
+| 配置 | 卡数 | 1M TTF | prefill | 正确性 |
+| --- | --- | --- | --- | --- |
+| **PP3 + 分区 8,12,20 + nvfp4（推荐）** | 24 | **76.9 s** | **12,407 tok/s** | 30/30 |
+| PP2 + nvfp4（备用） | 16 | 84.9 s | 11,249 tok/s | 30/30 |
+| 现网旧线 PP3 + fp8 | 24 | 76.4 s | 12,493 tok/s | — |
+
+### 旧结论（PP2 时代，留档）
+
+## 1b. 原结论：上线用 PP2（16 卡）+ 原生 ampere 路径 + nvfp4
 
 | 配置 | 卡数 | 1M 冷请求 TTF | prefill | 正确性 | 1M 是否可用 |
 | --- | --- | --- | --- | --- | --- |
@@ -28,7 +43,7 @@ swr.cn-central-221.ovaijisuan.com/reputationly/vllm-backport:arm64-sm80-vendorfi
 ## 3. 起动命令（已验证）
 
 ```bash
-VLLM_PP_LAYER_PARTITION  # 不设，用默认均衡分区 [20,20]
+-e VLLM_PP_LAYER_PARTITION=8,12,20   # 现网同构；不要用默认均衡分区（会触发 cross-stage relay）
 VLLM_MAX_STOP_STRINGS=64
 NCCL_IB_HCA=mlx5_0,mlx5_1,mlx5_2,mlx5_3  NCCL_IB_GID_INDEX=3
 docker run -d --name dsv --privileged --runtime nvidia --network host --ipc host --shm-size 32g \
