@@ -759,3 +759,45 @@ Worker_PP0_TP7 DEBUG ... Storing KV cache for 4 blocks (groups={4}) for request 
 3. 压测 ≥ 30 分钟（此前的崩溃与负载相关，几轮请求不够）；
 4. 记录 `mooncake_client` RSS 与 master 内存（64 GB 段在 4 卡节点曾被 OOM killer 杀掉）；
 5. 回滚方案：关闭 `--kv-transfer-config` 即回到纯 nvfp4（已验证稳定）。
+
+
+## 二十五、依赖 mooncake 0.3.14：版本固定 + 启动检查 + 代码清理（2026-12-05）
+
+### 1. 修复依赖的版本事实
+
+| 版本 | dummy client 能力 |
+| --- | --- |
+| **0.3.13.post1** | 只有共享内存映射；**没有** `register_external_buffer` / `prepare_buffer` / `CopyToHost` |
+| **0.3.14** | 支持注册外部（设备）缓冲并自己完成 D2H 中转 —— 本轮修复依赖此能力 |
+
+旧线注释里写的 "Mooncake 0.3.13's dummy client can only map shared-memory buffers" 正是这个差异，说明「dummy 必须配 staging」在 0.3.13 上是成立的。
+
+三点配套（已实现两项、第三项需上线前核对）：
+
+| 要求 | 状态 |
+| --- | --- |
+| 固定版本 | ✅ `docker/Dockerfile.aarch64_app`：`ARG MOONCAKE_VERSION=0.3.14` + `mooncake-transfer-engine==${MOONCAKE_VERSION}` |
+| 启动检查 | ✅ dummy 模式下若 `_mooncake_runtime_version() < (0,3,14)` 直接 `ValueError` 退出 |
+| 守护进程同版本 | ⏳ 需在现网核对 `mooncake_client` 二进制版本（`pip show` / 二进制 md5），8 卡复验须用同版本守护进程 |
+
+### 2. 代码清理（提交 `dd6dddcb0b`）
+
+- 删除 `host_staging.py`、`store_service.py` 的 staging 分支、`test_mooncake_store_host_staging.py`；
+- 删除常量 `skip_device_registration` 及其两处使用；
+- `_parse_host_staging_bytes` → `_reject_host_staging`（返回 `None`），清理多余空行；
+- docstring 措辞改为「观察到开 staging 会崩、关掉能跑完」，不再断言崩溃机制；
+- 单测：**10 passed**（含版本门与拒绝路径）。
+
+### 3. 历史文档已更正
+
+- `docs/deployment/parity-verification-2026-12-01.md` 的「没有 host staging 时 PUT 100% 失败」已加更正块：该结论只对 **0.3.13** 成立，并明确「不要据此把守卫加回来」；
+- `docs/deployment/minimax-m31-a100.md` 的部署配方已移除 `host_staging`；
+- `docs/ernie55-a100-port-retrospective.md`（未跟踪文件）里的示例同样已改。
+
+### 4. crc 覆盖面的正确判定方法（下一步）
+
+不应假设 `(group, tp, pp)` 全组合都要覆盖 —— `prefix_cacheable=False` 的组本来就不保存。正确做法：
+
+1. 从 **master 实际存在的 key** 统计出现过的 `(group, tp_rank, pp_rank)` 组合，作为「应覆盖集合」；
+2. 与 **全部节点** 收集到的 crc key 集合比对；
+3. 若某组合在 master 有、crc 无 → 真漏测；若 master 也没有该组合 → 需确认是设计如此（不参与保存）还是保存缺陷。
