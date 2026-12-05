@@ -846,3 +846,31 @@ Worker_PP0_TP7 DEBUG ... Storing KV cache for 4 blocks (groups={4}) for request 
 | master `Keys` | **1602** |
 
 待完成：重启 → load 运行 → 全节点收集 load crc → 按 `(group, tp_rank, pp_rank)` 与 save 侧比对（含「应覆盖集合」）→ ≥30 分钟压测 → 记录 `mooncake_client` RSS 与 master 内存。
+
+
+## 二十七、mooncake 0.3.13 ↔ 0.3.14 混挂验证（2026-12-05）
+
+### 结论：两个版本可以混挂同一个 master
+
+用现网镜像（0.3.13.post1）与 fork 线镜像（0.3.14）双向对测，主机内存载荷、`register_buffer` + `batch_put/get_from_multi_buffers`：
+
+| 方向 | setup | register | put | get | 数据 |
+| --- | --- | --- | --- | --- | --- |
+| **0.3.14 client → 0.3.13 master** | 0 | 0 | **0** | **8192** | **一致** |
+| **0.3.13 client → 0.3.14 master** | 0 | 0 | **0** | **8192** | **一致** |
+
+**因此「必须给 DSv4.1 单独起一个 0.3.14 master」不成立** —— 协议层是兼容的，升级可以分批进行，master 暂时混挂是可行的（容量压力问题另算）。
+
+尚未覆盖：dummy client 的设备缓冲路径、vLLM 连接器端到端；本次只验证了 store 协议兼容性。
+
+### 顺带纠正：现网配置与文档不一致
+
+实际读取现网容器 `.Args` 与 `mooncake-deepseek.json`：
+
+| 项 | 现网实际 | 此前文档记载 |
+| --- | --- | --- |
+| `host_staging` | **没有**（staging 由旧线代码在 worker.py 内部完成，不经配置开关） | 记为 `true` + 1GB |
+| `cache_prefix` | **没有** | 记为已设置 |
+| mode / 段 | `dummy` / `global_segment_size 64GB` / `dummy_mem_pool_size 1GB` | 基本一致 |
+
+影响：把 fork 线 `host_staging` 改成硬拒绝**不会破坏现网配置**；但 `cache_prefix` 确实缺失，切 nvfp4 前必须补。
