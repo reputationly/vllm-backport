@@ -60,10 +60,6 @@ from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.data import (  
     ReqMeta,
     TailKeyBoundary,
 )
-from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.host_staging import (
-    HostStagingPool,
-    parse_size,
-)
 from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.layout import (  # noqa: E501
     ATTENTION_STORE_LAYOUTS,
     AttentionStoreLayout,
@@ -1540,29 +1536,28 @@ class MooncakeStoreWorker:
     # Bare workers built with __new__ in tests read these defaults.
     _reuse_pd_transfer_engine: bool = False
     _dummy_mode: bool = False
-    host_staging_bytes: int = 0
-    _host_staging: HostStagingPool | None = None
 
     @staticmethod
     def _parse_host_staging_bytes(extra_config: dict[str, Any]) -> int:
-        """Resolve the opt-in host staging capacity in bytes (0 = disabled)."""
+        """Reject the deprecated vLLM-side staging layer.
+
+        Mooncake 0.3.14's store client registers external (device) buffers and
+        copies them into its own host buffer before issuing the RDMA write, so a
+        vLLM-side pool is redundant. That pool was also shared unlocked between
+        the send thread and every load receive thread, which crashed workers
+        under sustained KV traffic. Fail closed instead of silently re-enabling
+        that path from a stale deployment config.
+        """
         enabled = extra_config.get("host_staging", False)
         if isinstance(enabled, str):
             enabled = enabled.strip().lower() in ("1", "true", "yes")
         if not enabled:
             return 0
-        raw = extra_config.get("host_staging_bytes", "1GB")
-        try:
-            capacity = parse_size(raw)
-        except (TypeError, ValueError) as e:
-            logger.warning(
-                "Invalid host_staging_bytes=%r (%s); host staging disabled",
-                raw,
-                e,
-            )
-            return 0
-        logger.info("Mooncake host staging requested: %d bytes", capacity)
-        return capacity
+        raise ValueError(
+            "Mooncake host_staging is no longer supported: the store client "
+            "already stages device KV through its own host buffer. Remove "
+            "host_staging/host_staging_bytes from kv_connector_extra_config."
+        )
 
     @staticmethod
     def _create_mem_pool(
@@ -1645,8 +1640,7 @@ class MooncakeStoreWorker:
             self.kv_role in ("kv_producer", "kv_both") or self.save_decode_cache
         )
         self.load_async = extra_config.get("load_async", True)
-        self.host_staging_bytes = self._parse_host_staging_bytes(extra_config)
-        self._host_staging: HostStagingPool | None = None
+        self._parse_host_staging_bytes(extra_config)  # staging is rejected
         # Mirrors MooncakeStoreConnector._capacity_only.
         self._capacity_only = (
             self.kv_role == "kv_consumer"
@@ -1699,27 +1693,6 @@ class MooncakeStoreWorker:
             self.store, store_config, local_hostname, engine=shared_engine
         )
 
-        # The pool registers its buffer with the store, so it must be created
-        # after the store is set up. A failure only disables staging.
-        if self.host_staging_bytes > 0:
-            try:
-                self._host_staging = HostStagingPool(
-                    self.store,
-                    self.host_staging_bytes,
-                    from_mem_pool=self._dummy_mode,
-                )
-                logger.info(
-                    "Mooncake host staging enabled: %d bytes%s",
-                    self.host_staging_bytes,
-                    " (mem pool)" if self._dummy_mode else "",
-                )
-            except Exception as e:
-                logger.warning(
-                    "Mooncake host staging disabled (falling back to the "
-                    "zero-copy path): %s",
-                    e,
-                )
-        self.store_service.host_staging = self._host_staging
 
         preferred_segment = rdma_utils.get_configured_preferred_segment(extra_config)
         self.preferred_segment = preferred_segment
@@ -2181,16 +2154,10 @@ class MooncakeStoreWorker:
                 "Mooncake dummy mode does not support HiSparse host-resident KV "
                 "regions yet"
             )
-        # With host staging every put/get goes through the host pool, which is
-        # allocated from the dummy client's mem pool. Without staging the device
-        # KV tensors are registered directly and the dummy client copies them
-        # into its own buffer, so registration must not be skipped then.
-        skip_device_registration = self._dummy_mode and self.host_staging_bytes > 0
-        if skip_device_registration:
-            logger.info(
-                "Mooncake dummy mode with host staging: skipping device KV "
-                "registration (payloads are staged through the host pool)"
-            )
+        # Device KV tensors are always registered: in dummy mode the client
+        # copies them into its own host buffer, in the other modes it transfers
+        # them directly. No configuration disables registration any more.
+        skip_device_registration = False
         register_kv = not self._reuse_pd_transfer_engine
         if not register_kv:
             logger.info(
