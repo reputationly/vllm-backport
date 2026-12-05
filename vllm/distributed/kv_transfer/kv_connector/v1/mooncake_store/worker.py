@@ -1530,6 +1530,32 @@ def _reused_transfer_engine() -> SharedMooncakeTransferEngine:
     return shared
 
 
+
+# The dummy client only learned to register external (device) buffers and stage
+# them into its own host buffer in 0.3.14; 0.3.13 can map shared memory only.
+MIN_MOONCAKE_DEVICE_BUFFER_VERSION = (0, 3, 14)
+
+
+def _mooncake_runtime_version() -> tuple[int, ...] | None:
+    """Return the installed mooncake store client version, if importable."""
+    from importlib import metadata
+
+    for dist in ("mooncake-transfer-engine-cuda13", "mooncake-transfer-engine"):
+        try:
+            raw = metadata.version(dist)
+        except metadata.PackageNotFoundError:
+            continue
+        parts: list[int] = []
+        for chunk in raw.split("."):
+            digits = "".join(ch for ch in chunk if ch.isdigit())
+            if not digits:
+                break
+            parts.append(int(digits))
+        if parts:
+            return tuple(parts)
+    return None
+
+
 class MooncakeStoreWorker:
     """Worker-side component for MooncakeStoreConnector."""
 
@@ -1538,26 +1564,26 @@ class MooncakeStoreWorker:
     _dummy_mode: bool = False
 
     @staticmethod
-    def _parse_host_staging_bytes(extra_config: dict[str, Any]) -> int:
+    def _reject_host_staging(extra_config: dict[str, Any]) -> None:
         """Reject the deprecated vLLM-side staging layer.
 
         Mooncake 0.3.14's store client registers external (device) buffers and
         copies them into its own host buffer before issuing the RDMA write, so a
-        vLLM-side pool is redundant. That pool was also shared unlocked between
-        the send thread and every load receive thread, which crashed workers
-        under sustained KV traffic. Fail closed instead of silently re-enabling
-        that path from a stale deployment config.
+        vLLM-side pool is redundant. In testing, enabling staging crashed the
+        worker under sustained KV traffic while disabling it completed the same
+        load; the crash mechanism itself was not established. Fail closed rather
+        than silently re-enabling it from a stale deployment config.
         """
         enabled = extra_config.get("host_staging", False)
         if isinstance(enabled, str):
             enabled = enabled.strip().lower() in ("1", "true", "yes")
-        if not enabled:
-            return 0
-        raise ValueError(
-            "Mooncake host_staging is no longer supported: the store client "
-            "already stages device KV through its own host buffer. Remove "
-            "host_staging/host_staging_bytes from kv_connector_extra_config."
-        )
+        if enabled:
+            raise ValueError(
+                "Mooncake host_staging is no longer supported: the store "
+                "client already stages device KV through its own host buffer. "
+                "Remove host_staging/host_staging_bytes from "
+                "kv_connector_extra_config."
+            )
 
     @staticmethod
     def _create_mem_pool(
@@ -1640,7 +1666,7 @@ class MooncakeStoreWorker:
             self.kv_role in ("kv_producer", "kv_both") or self.save_decode_cache
         )
         self.load_async = extra_config.get("load_async", True)
-        self._parse_host_staging_bytes(extra_config)  # staging is rejected
+        self._reject_host_staging(extra_config)
         # Mirrors MooncakeStoreConnector._capacity_only.
         self._capacity_only = (
             self.kv_role == "kv_consumer"
@@ -1661,6 +1687,15 @@ class MooncakeStoreWorker:
         # instead of creating a second one inside setup().
         store_config = MooncakeStoreConfig.load_from_config()
         self._dummy_mode = store_config.mode == "dummy"
+        if self._dummy_mode:
+            version = _mooncake_runtime_version()
+            if version is None or version < MIN_MOONCAKE_DEVICE_BUFFER_VERSION:
+                raise ValueError(
+                    "Mooncake dummy mode needs mooncake-transfer-engine >= "
+                    f"{'.'.join(map(str, MIN_MOONCAKE_DEVICE_BUFFER_VERSION))} "
+                    "to register device KV buffers; found "
+                    f"{'unknown' if version is None else '.'.join(map(str, version))}."
+                )
         # Mooncake 0.3.14's dummy client registers external (device) buffers and
         # copies them to its own host buffer itself, so the vLLM-side staging
         # layer is optional. Keep it only when explicitly requested.
@@ -2154,10 +2189,6 @@ class MooncakeStoreWorker:
                 "Mooncake dummy mode does not support HiSparse host-resident KV "
                 "regions yet"
             )
-        # Device KV tensors are always registered: in dummy mode the client
-        # copies them into its own host buffer, in the other modes it transfers
-        # them directly. No configuration disables registration any more.
-        skip_device_registration = False
         register_kv = not self._reuse_pd_transfer_engine
         if not register_kv:
             logger.info(
@@ -2189,7 +2220,7 @@ class MooncakeStoreWorker:
                     continue
                 seen_storage_ptrs.add(base_addr)
                 region_len = cache_storage.nbytes()
-                if register_kv and not skip_device_registration:
+                if register_kv:
                     ret = self.store.register_buffer(base_addr, region_len)
                     if ret != 0:
                         logger.error(
@@ -2272,7 +2303,7 @@ class MooncakeStoreWorker:
 
                 registered_len = registered_buffers.get(base_addr)
                 if registered_len is None:
-                    if register_kv and not skip_device_registration:
+                    if register_kv:
                         ret = self.store.register_buffer(base_addr, region_len)
                         if ret != 0:
                             mem_kind = "host" if is_host_resident else "device"
