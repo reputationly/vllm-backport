@@ -8,6 +8,7 @@ block, cap the answer (not the reasoning) at ``max_tokens``, and report
 emitted. Models without a profile keep vLLM's own rules.
 """
 
+import time
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -157,6 +158,12 @@ class _ReasoningParser:
             self.saw_end = True
         return self.saw_end
 
+    def extract_content_ids(self, input_ids):
+        ids = list(input_ids)
+        if -1 not in ids:
+            return []
+        return ids[ids.index(-1) + 1 :]
+
     def count_reasoning_tokens(self, token_ids):
         ids = list(token_ids)
         if -1 in ids:
@@ -208,3 +215,52 @@ def test_answer_budget_ignored_without_thinking():
     assert processor.body_limit is None
     processor.step("abcdef", [1, 2, 3, 4, 5, 6], None, [0])
     assert processor.budget_spent is False
+
+
+def test_answer_budget_counting_is_incremental_not_quadratic():
+    """Long reasoning must not re-walk the whole generation on every chunk.
+
+    The previous implementation recounted ``count_reasoning_tokens(tuple(all
+    generated ids))`` per chunk, which is quadratic; 20K thinking tokens stalled
+    the API event loop for seconds. Counting is now incremental, so the
+    whole-generation recount is never called and the loop stays cheap.
+    """
+    policy = _profile(answer_only_max_tokens=True)
+    parser = _ReasoningParser()
+    state = VendorState(thinking=True, body_limit=131072)
+    processor = _processor(_request(), parser, policy, state)
+
+    parser.count_reasoning_calls = 0
+    original = parser.count_reasoning_tokens
+
+    def counting(ids):
+        parser.count_reasoning_calls += 1
+        return original(ids)
+
+    parser.count_reasoning_tokens = counting
+
+    started = time.perf_counter()
+    for _ in range(20_000):
+        processor.step("t", [7], None, [0])
+    elapsed = time.perf_counter() - started
+
+    assert parser.count_reasoning_calls == 0
+    assert elapsed < 0.1, f"20K thinking chunks took {elapsed:.3f}s"
+    assert processor.budget_spent is False
+
+
+def test_deltas_after_the_budget_is_spent_are_dropped():
+    """Once the answer budget is spent the engine is aborting; a tail it still
+    emits must not reach the client."""
+    policy = _profile(answer_only_max_tokens=True)
+    parser = _ReasoningParser()
+    state = VendorState(thinking=True, body_limit=1)
+    processor = _processor(_request(), parser, policy, state)
+
+    processor.step("-", [-1], None, [0])
+    first, _ = processor.step("answer", [10], None, [0])
+    assert first is not None
+    assert processor.budget_spent is True
+
+    tail, _ = processor.step("more", [11], None, [0])
+    assert tail is None
