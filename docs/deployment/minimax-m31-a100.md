@@ -146,7 +146,7 @@ gpustack 内置后端的自定义版本名**必须以 `-custom` 结尾**。新�
 --enable-auto-tool-choice --tool-call-parser=minimax_m3 --reasoning-parser=minimax_m3
 --distributed-timeout-seconds=3600 --cpu-distributed-timeout-seconds=3600
 --compilation-config={"cudagraph_mode":"FULL_DECODE_ONLY","max_cudagraph_capture_size":32}
---kv-transfer-config={"kv_connector":"MooncakeStoreConnector","kv_role":"kv_both","kv_connector_extra_config":{"save_decode_cache":true,"cache_prefix":"minimax-m31","host_staging":true,"host_staging_bytes":"1GB"}}
+--kv-transfer-config={"kv_connector":"MooncakeStoreConnector","kv_role":"kv_both","kv_connector_extra_config":{"save_decode_cache":true,"cache_prefix":"minimax-m31"}}
 --enable-log-requests
 ```
 

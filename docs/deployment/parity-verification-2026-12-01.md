@@ -112,6 +112,14 @@ Mooncake 侧在 dev 自建：`gpu40` 起 `mooncake_master`（`:50062`），两�
 `mooncake_client`（`mode=dummy`、**64 GB 段**、1 GB buffer、rdma/`mlx5_0`、`threads=8`、
 `privileged` + `ulimit memlock=-1`）。唯一与现网的差异是 master 地址（现网 `10.0.0.218:50061`）。
 
+> **更正（2026-12-05）**：本节结论只对 **mooncake 0.3.13** 成立。
+> 0.3.13 的 dummy client 只能映射共享内存，所以「关掉 staging 后 PUT 全部失败」是符合预期的
+> ——当时代码同时跳过了设备注册，缓冲未注册，客户端立即返回参数错误（每次 0.58 ms 的行为与此吻合）。
+> **0.3.14 起 dummy client 支持 `register_external_buffer` / `prepare_buffer` / `CopyToHost`，
+> 会在客户端内部完成 device→host 中转**，因此不再需要 vLLM 侧 staging：
+> 关闭 staging 后 save/load 均正常（`Keys` 增长、`Get`>0、读回 crc 与保存一致）。
+> 现在的代码对 `host_staging` 直接报错拒绝，**不要按本节结论把守卫加回来。**
+
 ## 结果：没有 host staging，dummy 模式下 PUT 100% 失败
 
 同一份负载、同一套现网参数，只切换 `host_staging`：
