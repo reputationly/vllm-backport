@@ -806,6 +806,34 @@ class DeepseekV4DecoderLayer(nn.Module):
         the rest of the layer; the replay batch then reruns its rows."""
         # The replay batch rules out Engram and sequence parallel here.
         assert self.engram is None and not self.use_sequence_parallel
+        if residual is None:
+            # A stage that begins exactly at the replay cut owns no pre-cut
+            # layer, so nothing initialized the carried state yet: do what the
+            # first layer of a stage does, then skip the post step (there is no
+            # previous sublayer to collapse).
+            assert isinstance(x, torch.Tensor)
+            residual = x
+            mhc_pre = (
+                partial(mhc_pre_delayed_ampere, stream=None)
+                if self.ampere_mhc
+                else mhc_pre_delayed_tilelang
+            )
+            _, _, x, _ = mhc_pre(
+                residual,
+                self.hc_attn_fn,
+                self.hc_attn_scale,
+                self.hc_attn_base,
+                self.rms_norm_eps,
+                self.hc_eps,
+                self.hc_eps,
+                self.hc_post_alpha,
+                self.hc_sinkhorn_iters,
+                pre_mix=pre_mix,
+                norm_weight=self.attn_norm.weight,
+                norm_eps=self.attn_norm.variance_epsilon,
+            )
+            self.attn.forward_kv(positions, x)
+            return
         *_, x, _, _ = mhc_shifted_post_pre(
             x,
             residual,
