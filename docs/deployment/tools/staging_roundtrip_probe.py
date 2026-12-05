@@ -1,3 +1,6 @@
+# NOTE(2026-12-05): this probe imports the vLLM-side `host_staging` module,
+# which has been deleted (the mooncake client stages device buffers itself now).
+# Kept only as a historical reference; it will not run against current vLLM.
 """End-to-end staging round trip against the real dummy store, no vLLM."""
 import os, torch
 from mooncake.store import MooncakeDistributedStore

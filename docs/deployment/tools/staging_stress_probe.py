@@ -1,3 +1,6 @@
+# NOTE(2026-12-05): this probe imports the vLLM-side `host_staging` module,
+# which has been deleted (the mooncake client stages device buffers itself now).
+# Kept only as a historical reference; it will not run against current vLLM.
 """Same stress test, but going through MooncakeStoreService (per-key path)."""
 import os, torch
 from mooncake.store import MooncakeDistributedStore
