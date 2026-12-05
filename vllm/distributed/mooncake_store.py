@@ -35,9 +35,9 @@ class MooncakeStoreConfig:
     * `dummy` - the rank attaches to a node-local `mooncake_client` through
       `setup_dummy()`, so the client relays every store operation and a
       same-host save/load never becomes a cross-process RDMA WRITE issued by
-      the inference process. The dummy client can only map buffers allocated
-      from its own mem pool, so callers must stage payloads through
-      `alloc_from_mem_pool()` (see the KV connector's host staging pool).
+      the inference process. From mooncake 0.3.14 the client registers external
+      (device) buffers and copies them into its own host buffer itself, so the
+      connector no longer stages payloads through a vLLM-side pool.
     """
 
     metadata_server: str
@@ -55,7 +55,7 @@ class MooncakeStoreConfig:
     # `dummy` mode only: RPC endpoint of the node-local `mooncake_client`.
     client_server_address: str = ""
     # `dummy` mode only: sizes handed to `setup_dummy()`. The mem pool backs
-    # every buffer the client has to map, including the host staging pool.
+    # every buffer the client has to map.
     dummy_mem_pool_size: int = DEFAULT_LOCAL_BUFFER_SIZE
     dummy_local_buffer_size: int = DEFAULT_LOCAL_BUFFER_SIZE
     # `dummy` mode only: how long to keep retrying `setup_dummy()` while the

@@ -1802,6 +1802,14 @@ class MooncakeStoreWorker:
         self._reuse_pd_transfer_engine = (
             extra_config.get("reuse_pd_transfer_engine") is True
         )
+        if self._dummy_mode and self._reuse_pd_transfer_engine:
+            # A dummy rank talks to its own node-local client, so the pooled
+            # TransferEngine of MooncakeConnector would never be used; failing
+            # loudly beats silently ignoring the knob.
+            raise ValueError(
+                "reuse_pd_transfer_engine is not supported in dummy mode: the "
+                "dummy client owns the transfer engine"
+            )
         shared_engine: Any | None = None
         if self._reuse_pd_transfer_engine:
             shared = _reused_transfer_engine()
