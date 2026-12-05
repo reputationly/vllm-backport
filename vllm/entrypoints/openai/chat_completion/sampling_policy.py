@@ -203,8 +203,9 @@ def _drop_stream_options_without_stream(data: dict[str, Any]) -> None:
 
 
 def _allowed_escape_hatches() -> frozenset[str]:
-    raw = os.environ.get("VLLM_VENDOR_API_PROFILE_ALLOW", "")
-    return frozenset(item.strip() for item in raw.split(",") if item.strip())
+    return frozenset(
+        item.strip() for item in envs.VLLM_VENDOR_API_PROFILE_ALLOW.split(",") if item.strip()
+    )
 
 
 # ---------------------------------------------------------------------------
