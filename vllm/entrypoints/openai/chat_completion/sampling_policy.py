@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
+from types import SimpleNamespace
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
@@ -89,10 +90,10 @@ class VendorProfile:
     answer_only_max_tokens: bool = False
     #: Qwen: the template emits a blank line after ``</think>``.
     strip_leading_newlines: bool = False
-    #: The family needs ``VLLM_MAX_STOP_STRINGS`` raised so its stop-string
-    #: rule fits through pydantic. GLM-5.3 has no measured request rules yet,
-    #: so it must not inherit that deployment requirement.
-    requires_stop_strings: bool = False
+    #: How many stop strings the family's own hosted API accepts. The deployment
+    #: must raise ``VLLM_MAX_STOP_STRINGS`` to at least this before starting;
+    #: 0 means the profile imposes no requirement (its gate drops ``stop``).
+    min_stop_strings: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -352,7 +353,7 @@ DEEPSEEK_V4 = VendorProfile(
     gate=_deepseek_gate,
     sampling=_deepseek_sampling,
     state=_deepseek_state,
-    requires_stop_strings=True,
+    min_stop_strings=16,
 )
 
 
@@ -584,7 +585,7 @@ QWEN3_8 = VendorProfile(
     state=_qwen_state,
     answer_only_max_tokens=True,
     strip_leading_newlines=True,
-    requires_stop_strings=True,
+    min_stop_strings=64,
 )
 
 
@@ -724,7 +725,7 @@ MINIMAX_M3 = VendorProfile(
     gate=_minimax_gate,
     sampling=_minimax_sampling,
     state=_minimax_state,
-    requires_stop_strings=True,
+    min_stop_strings=0,
 )
 
 
@@ -807,6 +808,31 @@ def set_active_profile(profile: VendorProfile | None) -> None:
 
 def profile_gate_enabled() -> bool:
     return bool(envs.VLLM_VENDOR_SAMPLING_POLICY) and bool(envs.VLLM_VENDOR_API_PROFILE)
+
+
+def validate_deployment(
+    hf_config: Any, *, reasoning_parser: str | None
+) -> None:
+    """Fail before the engine starts when this deployment cannot serve the profile.
+
+    Running these checks inside ``OpenAIServingChat`` meant they only fired after
+    every worker had loaded its weights, which on a multi-node deployment looks
+    like a hang rather than a configuration error.
+    """
+    profile = policy_for(SimpleNamespace(hf_config=hf_config))
+    if profile is None or not profile_gate_enabled():
+        return
+    if envs.VLLM_MAX_STOP_STRINGS < profile.min_stop_strings:
+        raise ValueError(
+            f"VLLM_MAX_STOP_STRINGS must be at least {profile.min_stop_strings} "
+            f"to serve {profile.name} (got {envs.VLLM_MAX_STOP_STRINGS})"
+        )
+    if profile.answer_only_max_tokens and not reasoning_parser:
+        raise ValueError(
+            f"{profile.name} caps only the answer at max_tokens, which needs a "
+            "reasoning parser to find where the answer starts; set "
+            "--reasoning-parser"
+        )
 
 
 def policy_for(model_config: Any) -> VendorProfile | None:
