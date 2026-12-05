@@ -319,6 +319,7 @@ fn maps_reasoning_effort_to_reference_numeric_budget() {
         (None, 75),
         (Some(EffortValue::from("low")), 50),
         (Some(EffortValue::from("high")), 75),
+        (Some(EffortValue::from("xhigh")), 75),
         (Some(EffortValue::from("max")), 100),
         (Some(EffortValue::Number(37.into())), 37),
     ] {
@@ -345,7 +346,7 @@ fn accepts_numeric_template_effort_with_top_level_precedence() {
         request.chat_options.template_kwargs.insert("reasoning_effort".into(), effort);
         assert!(render(&request).contains(&format!("Reasoning Effort: {budget} (range 1-100")));
 
-        request.chat_options.reasoning_effort = Some(EffortValue::from("high"));
+        request.chat_options.reasoning_effort = Some(EffortValue::from("xhigh"));
         assert!(render(&request).contains("Reasoning Effort: 75 (range 1-100"));
     }
 }

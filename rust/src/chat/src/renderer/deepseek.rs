@@ -294,11 +294,11 @@ pub(super) fn resolve_reasoning(
         DsDialect::V4 => {
             let effort = match effort.as_str() {
                 Some("minimal" | "medium" | "low") => "low",
-                Some("high") => "high",
+                Some("high" | "xhigh") => "high",
                 Some("max") => "max",
                 _ => {
                     return Err(Error::InvalidReasoningEffort(format!(
-                        "DeepSeek V4 reasoning_effort must be minimal, low, medium, high, or max, got {effort}"
+                        "DeepSeek V4 reasoning_effort must be minimal, low, medium, high, xhigh, or max, got {effort}"
                     )));
                 }
             };
@@ -309,6 +309,7 @@ pub(super) fn resolve_reasoning(
                 EffortValue::String(effort) => match effort.as_str() {
                     "low" => 50,
                     "high" => 75,
+                    "xhigh" => 75,
                     "max" => 100,
                     _ => return Err(invalid_v41_reasoning_effort()),
                 },
@@ -341,7 +342,7 @@ fn reasoning_prompt(control: &ReasoningControl, dialect: DsDialect) -> Cow<'stat
 
 fn invalid_v41_reasoning_effort() -> Error {
     Error::InvalidReasoningEffort(
-        "DeepSeek V4.1 reasoning_effort must be low, high, max, or an integer within [1, 100] in chat_template_kwargs".to_string(),
+        "DeepSeek V4.1 reasoning_effort must be low, high, xhigh, max, or an integer within [1, 100] in chat_template_kwargs".to_string(),
     )
 }
 
