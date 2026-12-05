@@ -995,3 +995,63 @@ a vendor API profile (got 4)
 | 前缀缓存 | 开启 | 保持开启（Mooncake 依赖） |
 
 待验证：原生路径 + Mooncake 连接器（KV 卸载）、原生路径下的输出正确性。
+
+
+## 三十一、可上线配置清单（原生 ampere 路径，2026-12-05）
+
+### 1. 起动配置（已验证 11,129 tok/s @ 1M 冷请求）
+
+```bash
+# 镜像：fork 线镜像（含 specialized_decode/ampere 原生包）
+# 形态：TP8 × PP2，4 节点 × 4×A100-40G = 16 卡
+docker run -d --name dsv --privileged --runtime nvidia --network host --ipc host --shm-size 32g \
+  -v /root/Models:/root/Models -v /dev/null:/usr/bin/numactl:ro \
+  -e VLLM_HOST_IP=$IP \
+  -e VLLM_PP_LAYER_PARTITION=14,26 \          # 关键：不均衡分区
+  -e VLLM_MAX_STOP_STRINGS=64 \               # 关键：<16 会直接 ValueError
+  -e NCCL_SOCKET_IFNAME=enp131s0f0 -e GLOO_SOCKET_IFNAME=enp131s0f0 -e TP_SOCKET_IFNAME=enp131s0f0 \
+  -e NCCL_IB_HCA=mlx5_0,mlx5_1,mlx5_2,mlx5_3 -e NCCL_IB_GID_INDEX=3 -e OMP_NUM_THREADS=8 \
+  --ulimit memlock=-1:-1 --entrypoint vllm <IMG> serve /root/Models/DeepSeek-V4.1-Flash \
+  --served-model-name deepseek-v4-1-flash --host 0.0.0.0 --port 8000 \
+  --max-model-len 1048576 \
+  --kv-cache-dtype nvfp4_ds_mla \             # 已验证可用
+  --tensor-parallel-size 8 --pipeline-parallel-size 2 \
+  --max-num-seqs 16 \
+  --speculative-config '{"method":"dspark","num_speculative_tokens":5,"enable_adaptive_verification":false}' \
+  --distributed-executor-backend mp --nnodes 4 --node-rank $RANK \
+  --master-addr <head-ip> --master-port 40081 --distributed-timeout-seconds 3600
+```
+
+**不要**设置 `VLLM_DSV41_SM80_TRITON=1`（那会强制走 Triton 回退，慢 4.9 倍）。
+
+### 2. 关键配置项说明
+
+| 配置 | 作用 | 注意事项 |
+| --- | --- | --- |
+| `VLLM_MAX_STOP_STRINGS≥16` | 通过 vendor API profile 校验 | **当初「原生路径卡死」的真因就是它** |
+| `VLLM_PP_LAYER_PARTITION=14,26` | PP2 不均衡分区 | 与官方生产一致；总层数 40 |
+| `--pipeline-parallel-size 2` | 原生路径**只支持 PP2** | PP3 报 `Worker failed with error ''`；PP4 报 `NotImplementedError: cross-stage cache relay` |
+| `--kv-cache-dtype nvfp4_ds_mla` | 容量提升 | 与原生路径、前缀缓存都不冲突 |
+| 前缀缓存 | Mooncake 的前提 | 原生路径下可开启 |
+
+### 3. 实测结果（同一 prompt 954,429 tokens，单流冷请求）
+
+| 配置 | TTF | prefill | TPOT | 正确性 |
+| --- | --- | --- | --- | --- |
+| 官方 nightly | 85.0 s | 11,232 | 6.8 ms | — |
+| 我们（原生 + 对方配置） | 84.7 s | 11,275 | 8.8 ms | — |
+| **我们（原生 + nvfp4 + 前缀缓存）** | **85.8 s** | **11,129** | 9.4 ms | **30/30 算术全对** |
+| 我们（Triton，现状） | 416.4 s | 2,292 | 11.6 ms | 30/30 |
+
+### 4. 尚未解决：原生 + Mooncake 在 40GB 卡上的内存冲突
+
+| 尝试 | 结果 |
+| --- | --- |
+| 自动 KV（约 22.85 GiB）+ Mooncake | 1M 请求中 `CUDA out of memory`（需再分配 402 MiB） |
+| `--kv-cache-memory-bytes 10GB` + Mooncake | 启动即 OOM（只剩 8.26 GiB 空闲） |
+| **`--kv-cache-memory-bytes 6GB` + Mooncake** | **启动成功、前缀缓存生效、写入 2,824 key 无失败**，但 1M 请求仍 OOM（需 352 MiB，剩 112 MiB） |
+
+即：**PP2 在 40GB 卡上，权重 + 1M 请求的 KV + Mooncake 缓冲会把显存吃满**。
+可选解法（待验证）：降低 `--gpu-memory-utilization`、缩小 Mooncake mem pool/段、或改用 80GB 卡。
+
+**注意**：官方生产布置正是 **PP2 + 无 Mooncake**，即他们也用「不卸载 KV」换性能。若我们要 Mooncake，需要额外的显存预算规划。
