@@ -117,6 +117,7 @@ if TYPE_CHECKING:
     VLLM_MAX_STOP_TOKEN_IDS: int = 128
     VLLM_MAX_TOKENIZE_TOKENS: int | None = None
     VLLM_VENDOR_API_PROFILE: bool = True
+    VLLM_VENDOR_API_PROFILE_ALLOW: str = ""
     """Request gate + chat-template stage of the vendor API profile."""
     VLLM_VENDOR_SAMPLING_POLICY: bool = True
     """Follow the hosted sampling semantics of the served model family."""
@@ -354,7 +355,6 @@ if TYPE_CHECKING:
     VLLM_DISABLE_MULTI_STREAM_PARALLEL: bool = False
     VLLM_DSV41_SM80_TRITON: bool = False
     # Self-test only: rebuild consumer topk ragged metadata and compare.
-    VLLM_DSV41_CHECK_TOPK_RAGGED_REUSE: bool = False
     VLLM_UNREPLICATE_ATTN_GEMMS: bool = False
     VLLM_INDEXER_QUERY_SHARD: bool = False
     VLLM_INDEXER_QUERY_SHARD_QPATH: bool = False
@@ -1231,6 +1231,9 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # Request gate + chat-template stage of the vendor API profile. Turning
     # this off keeps the sampling semantics but stops rejecting/rewriting
     # parameters, which is useful when bisecting a behaviour change.
+    "VLLM_VENDOR_API_PROFILE_ALLOW": lambda: os.environ.get(
+        "VLLM_VENDOR_API_PROFILE_ALLOW", ""
+    ),
     "VLLM_VENDOR_API_PROFILE": lambda: (
         os.environ.get("VLLM_VENDOR_API_PROFILE", "1") == "1"
     ),
@@ -2485,9 +2488,6 @@ environment_variables: dict[str, Callable[[], Any]] = {
     ),
     # Self-test only: rebuild consumer topk ragged metadata on a cache hit and
     # compare it tensor by tensor against the cached copy. Production stays off.
-    "VLLM_DSV41_CHECK_TOPK_RAGGED_REUSE": lambda: bool(
-        int(os.getenv("VLLM_DSV41_CHECK_TOPK_RAGGED_REUSE", "0"))
-    ),
     # Split the two replicated attention input GEMMs (fused_wqa_wkv and the
     # merged bf16 trio) over the token dim across TP ranks and all-gather the
     # outputs, instead of every rank computing every row. Both are
