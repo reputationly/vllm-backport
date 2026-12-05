@@ -1667,12 +1667,10 @@ class MooncakeStoreWorker:
         # instead of creating a second one inside setup().
         store_config = MooncakeStoreConfig.load_from_config()
         self._dummy_mode = store_config.mode == "dummy"
-        if self._dummy_mode and self.host_staging_bytes == 0:
-            raise ValueError(
-                "Mooncake dummy mode requires host staging: the node-local "
-                "client can only map buffers from its own mem pool, so set "
-                "host_staging=true in kv_connector_extra_config"
-            )
+        # Mooncake 0.3.14's dummy client registers external (device) buffers and
+        # copies them to its own host buffer itself, so the vLLM-side staging
+        # layer is optional. Keep it only when explicitly requested.
+
         # Validate and create the custom memory pool before initializing the
         # store so failures cannot leak a partially initialized store handle.
         self._mem_pool = self._create_mem_pool(extra_config, model_config)
@@ -2183,14 +2181,15 @@ class MooncakeStoreWorker:
                 "Mooncake dummy mode does not support HiSparse host-resident KV "
                 "regions yet"
             )
-        # A dummy client can only map shared-memory buffers, so device-resident
-        # KV tensors cannot be registered there. Every put/get goes through the
-        # host staging pool instead, which is allocated from that mem pool.
-        skip_device_registration = self._dummy_mode
+        # With host staging every put/get goes through the host pool, which is
+        # allocated from the dummy client's mem pool. Without staging the device
+        # KV tensors are registered directly and the dummy client copies them
+        # into its own buffer, so registration must not be skipped then.
+        skip_device_registration = self._dummy_mode and self.host_staging_bytes > 0
         if skip_device_registration:
             logger.info(
-                "Mooncake dummy mode: skipping device KV registration "
-                "(all payloads are staged through the host pool)"
+                "Mooncake dummy mode with host staging: skipping device KV "
+                "registration (payloads are staged through the host pool)"
             )
         register_kv = not self._reuse_pd_transfer_engine
         if not register_kv:
