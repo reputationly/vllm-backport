@@ -264,3 +264,18 @@ def test_deltas_after_the_budget_is_spent_are_dropped():
 
     tail, _ = processor.step("more", [11], None, [0])
     assert tail is None
+
+
+def test_finish_reason_is_not_rewritten_when_the_gate_is_off(monkeypatch):
+    """Both switches off must restore plain vLLM behaviour, even though the
+    process still knows which profile the model belongs to."""
+    from vllm.entrypoints.openai.chat_completion import sampling_policy as sp
+
+    monkeypatch.setattr(sp.envs, "VLLM_VENDOR_SAMPLING_POLICY", False, raising=False)
+    monkeypatch.setattr(sp.envs, "VLLM_VENDOR_API_PROFILE", False, raising=False)
+
+    policy = _profile(answer_only_max_tokens=True)
+    processor = _processor(_request(), None, policy, VendorState(thinking=False))
+
+    _delta, finish_reason = processor.step("", [1], "stop", [0])
+    assert finish_reason == "stop"

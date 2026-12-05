@@ -11,6 +11,9 @@ from vllm.entrypoints.serve.utils.tool_calls_utils import (
     maybe_filter_parallel_tool_calls,
     resolve_finish_reason,
 )
+from vllm.entrypoints.openai.chat_completion.sampling_policy import (
+    profile_gate_enabled as vendor_profile_enabled,
+)
 from vllm.parser.abstract_parser import Parser
 
 if TYPE_CHECKING:
@@ -144,7 +147,7 @@ class ChatStreamProcessor:
                 finish_reason,
                 self.request,
                 self.tools_streamed,
-                profiled=self.policy is not None,
+                profiled=self.policy is not None and vendor_profile_enabled(),
                 legacy_functions=self._legacy_functions,
             )
         return ChatStreamStep(delta, finish_reason)
@@ -163,7 +166,8 @@ class ChatStreamProcessor:
         """Profile output rules: drop the blank line a template emits."""
         assert self.policy is not None
         if (
-            self.policy.strip_leading_newlines
+            vendor_profile_enabled()
+            and self.policy.strip_leading_newlines
             and not self.content_started
             and delta.content
         ):
