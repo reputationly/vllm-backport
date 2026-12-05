@@ -874,3 +874,43 @@ Worker_PP0_TP7 DEBUG ... Storing KV cache for 4 blocks (groups={4}) for request 
 | mode / 段 | `dummy` / `global_segment_size 64GB` / `dummy_mem_pool_size 1GB` | 基本一致 |
 
 影响：把 fork 线 `host_staging` 改成硬拒绝**不会破坏现网配置**；但 `cache_prefix` 确实缺失，切 nvfp4 前必须补。
+
+
+## 二十八、DSv4.1 部署形态对比（1M 冷请求、单流、nvfp4 KV）
+
+同一 prompt（954,429 tokens，`SALT=form-compare`，无 Mooncake 干扰），单流冷请求：
+
+| 形态 | GPU 数 | 节点数 | TTF | 总时间 | TPOT | prefill 吞吐 | 结论 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **TP8×PP1** | 8 | 2 | — | — | — | — | **不可行**：`CUDA out of memory`（权重装不下） |
+| **TP8×PP2** | 16 | 4 | **416.4 s** | 416.7 s | **11.6 ms** | **2,292 tok/s** | ✅ 可行，GPU 效率最高 |
+| **TP8×PP3**（现网） | 24 | 6 | **416.7 s** | 417.0 s | **10.5 ms** | **2,291 tok/s** | ✅ 可行，解码略快 |
+| **TP8×PP4** | 32 | 8 | — | — | — | — | **不可行**：`NotImplementedError: DeepSeek-V4.1 cross-stage cache relay requires packed...` |
+
+### 结论
+
+1. **1M 冷 prefill 是计算受限的**：PP2 与 PP3 吞吐相同（2,292 vs 2,291 tok/s，差异在噪声内），因为总 FLOPs 不随 PP 变化。
+2. **PP2 用 33% 更少的 GPU 达到同样 prefill**，代价是 TPOT 11.6ms vs 10.5ms（约 +10%）。
+3. **PP1 装不下**、**PP4 不支持**（fork 线要求 packed relay），所以可选形态只有 PP2 / PP3。
+4. 若以「1M 长上下文冷请求吞吐 + GPU 成本」为目标，**PP2 更优**；若以解码延迟/并发为目标，**PP3 更优**。
+
+### KV dtype 对比（同为 PP3）
+
+| dtype | prompt | TTF | prefill 吞吐 |
+| --- | --- | --- | --- |
+| fp8（现网） | 961,016 | 425.1 s | 2,260 tok/s |
+| **nvfp4_ds_mla** | 954,429 | 416.7 s | **2,291 tok/s** |
+
+nvfp4 的 prefill 吞吐与 fp8 相当（略快 1.4%，长度差异需折算），主要收益仍在**容量**（此前实测 +38.5%）。
+
+### 三模型同构并发（进行中）
+
+同时运行（同一 master、12 个 0.3.14 client、全 nvfp4/现网配置）：
+
+| 模型 | 形态 | 状态 | Mooncake 写入 |
+| --- | --- | --- | --- |
+| DSv4.1 | TP8×PP3 | 已基准测试 | —（基准时未启用） |
+| MiniMax-M3.1 | TP4×PP4 | health=200，KV 保存 **364 keys** | ✅ |
+| Qwen3.8 | TP2×PP4 | health=200，KV 保存 **64 keys** | ✅ |
+
+master `Keys` 累计 24,156。MM/Qwen 的 load 正确性（重启后 crc 比对）待补。
