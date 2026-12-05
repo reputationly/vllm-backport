@@ -946,3 +946,52 @@ master `Keys` 累计 24,156。MM/Qwen 的 load 正确性（重启后 crc 比对�
 - 之前「原生 ampere 包在我们集群上 profile_run 卡死」的判断需要**重做**：对方是**同为 A100-PCIE-40GB、同样 16 卡 TP8×PP2**，原生路径跑得很好。
 - 因此我们 fork 线的价值假设（"上游原生包在我们的拓扑上不可用"）**很可能不成立**，真正的瓶颈是我们自己走 Triton 回退。
 - 下一步应优先：用**对方的完整配置**（PP2 + `VLLM_PP_LAYER_PARTITION` + dspark + 官方镜像）在我们节点上复现，定位当初卡死的具体原因。
+
+
+## 三十、突破：原生 ampere 路径在我们硬件上跑通，4.9 倍提升（2026-12-05）
+
+### 关键结论
+
+我们 fork 线一直在用 **Triton 回退路径**（`VLLM_DSV41_SM80_TRITON=1`），这是 1M prefill 慢 4.9 倍的**唯一原因**。
+原生 `AMPERE_SPARSE_MLA_DSV41` 路径在**我们自己的 4×A100-PCIE-40GB、TP8×PP2** 上完全可用。
+
+### 之前「原生路径卡死」的真相
+
+不是原生包与硬件不兼容。复现对方生产配置时暴露的真实原因是一条**配置错误**：
+
+```
+ValueError: VLLM_MAX_STOP_STRINGS must be at least 16 to serve a model with
+a vendor API profile (got 4)
+```
+
+补上 `VLLM_MAX_STOP_STRINGS=64` 后，原生路径正常启动并跑完 1M 冷请求。
+
+### 实测（同一 prompt 954,429 tokens、16 卡 TP8×PP2、单流冷请求）
+
+| 配置 | TTF | prefill 吞吐 | TPOT | 备注 |
+| --- | --- | --- | --- | --- |
+| 官方 nightly（kv auto、无前缀缓存、dspark） | 85.0 s | 11,232 tok/s | 6.8 ms | 对方生产 |
+| **我们的镜像 + 原生路径 + 对方配置** | **84.7 s** | **11,275 tok/s** | 8.8 ms | 打平/略优 |
+| **我们的镜像 + 原生路径 + nvfp4 + 前缀缓存开** | **85.8 s** | **11,129 tok/s** | 9.4 ms | **可落地配置** |
+| 我们的 Triton 路径（PP2，nvfp4） | 416.4 s | 2,292 tok/s | 11.6 ms | 现状 |
+| 我们的 Triton 路径（PP3，nvfp4） | 416.7 s | 2,291 tok/s | 10.5 ms | 现网形态 |
+
+**提升 4.9 倍，且 nvfp4 KV 与前缀缓存可以同时开启**（`--kv-cache-dtype nvfp4_ds_mla`，KV 容量 70,530 blocks）。
+
+### PP3 目前不可用
+
+同样的原生路径在 **PP3（24 卡，`VLLM_PP_LAYER_PARTITION=8,12,20`）** 下仍报
+`RuntimeError: Worker failed with error ''`（无栈）。PP2 正常。
+即：**原生路径要求 PP2**；这与对方生产形态一致（TP8×PP2、4 节点）。
+
+### 落地含义
+
+| 项 | 现状 | 建议 |
+| --- | --- | --- |
+| 并行形态 | TP8×PP3（6 节点/副本） | **TP8×PP2（4 节点/副本）** |
+| 计算路径 | Triton 回退 | **原生 ampere** |
+| 单副本 GPU | 24 | **16**（少 33%，且快 4.9 倍） |
+| nvfp4 KV | 可用 | 保持开启 |
+| 前缀缓存 | 开启 | 保持开启（Mooncake 依赖） |
+
+待验证：原生路径 + Mooncake 连接器（KV 卸载）、原生路径下的输出正确性。
