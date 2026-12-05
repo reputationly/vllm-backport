@@ -801,3 +801,48 @@ Worker_PP0_TP7 DEBUG ... Storing KV cache for 4 blocks (groups={4}) for request 
 1. 从 **master 实际存在的 key** 统计出现过的 `(group, tp_rank, pp_rank)` 组合，作为「应覆盖集合」；
 2. 与 **全部节点** 收集到的 crc key 集合比对；
 3. 若某组合在 master 有、crc 无 → 真漏测；若 master 也没有该组合 → 需确认是设计如此（不参与保存）还是保存缺陷。
+
+
+## 二十六、版本门修复 + 现网守护进程版本实测 + 4 卡预演（进行中，2026-12-05）
+
+### 1. 版本解析 bug 已修（提交 `0e9a40797a`）
+
+原实现把每段数字拼接，`0.3.13rc2` → `(0,3,132)`，大于 `(0,3,14)`，会**误放行不支持设备缓冲的版本**。改用 `packaging.version.Version`：
+
+- `0.3.14rc1` 正确判为**低于** 0.3.14（预发布 < 正式版）；
+- `0.3.14.post1` 正确判为**高于**；
+- 单测补 `0.3.13rc2`（拒绝）与 `0.3.14.post1`（接受）两例，**11 passed**；
+- 顺带删掉与「staging 拒绝」矛盾的注释、修 E303 空行，`ruff check` + `ruff format` 全部通过。
+
+### 2. 现网守护进程版本：**0.3.13.post1**（关键上线约束）
+
+只读核对结果（llm01 与 newapi-A100-0026 一致）：
+
+| 项 | 值 |
+| --- | --- |
+| `mooncake_client` 容器内 `mooncake-transfer-engine` | **0.3.13.post1** |
+| `/usr/local/bin/mooncake_client` md5 | `b06928a70e513fb8774bd1ccd23fdd10` |
+| 现网 vLLM worker 容器内版本 | **0.3.13.post1** |
+| worker 镜像 | `sha256:73eaf3406304...` |
+
+即：**现网 worker 与守护进程都还是 0.3.13.post1**，而本次修复需要 0.3.14（`register_external_buffer`/`prepare_buffer`/`CopyToHost`）。
+
+**上线方案必须包含：worker 镜像与每节点 `mooncake_client` 守护进程一起升级到 0.3.14。** 版本门会在 dummy 模式下拒绝 0.3.13 启动，属预期行为。
+
+### 3. 含修复的镜像
+
+`swr…/vllm-backport:mc-nostage-20261205`（digest `d76e10c1…`）：在 `arm64-sm80-master-20261203-88de17d5` 之上覆盖修复后的 `mooncake_store/*.py` 并删除 `host_staging.py`；镜像内自检 `gate=0.3.14 found=0.3.14`。
+
+### 4. 4 卡预演（6 节点 / 24 卡，进行中）
+
+配置：dummy（**无 host_staging**）、`cache_prefix=ds41-nvfp4-dryrun-20261205`、16 接收线程、`nvfp4_ds_mla`、**segment 16 GB**（64 GB 在 4 卡节点曾 OOM）。
+
+已完成：冷启动保存 + **全节点**收集 save crc
+
+| 节点 | save crc 行数 |
+| --- | --- |
+| gpu22 / gpu37 / gpu8 | 264 |
+| gpu27 / gpu24 / gpu9 | 270 |
+| master `Keys` | **1602** |
+
+待完成：重启 → load 运行 → 全节点收集 load crc → 按 `(group, tp_rank, pp_rank)` 与 save 侧比对（含「应覆盖集合」）→ ≥30 分钟压测 → 记录 `mooncake_client` RSS 与 master 内存。
