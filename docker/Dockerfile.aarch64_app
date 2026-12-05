@@ -111,8 +111,12 @@ RUN pip install --no-cache-dir --index-url https://pypi.org/simple \
 # 所以这里只验证构建期可验证的部分:libcudart.so.12 已被 ldconfig 收录、
 # engine.so 对它的依赖能解析到实际路径(libcuda.so.1 这时必然 not found,正常)。
 # 真正的 import 验证在有 GPU 的节点上做,已在 gpu45 / gpu47 通过。
+# 版本固定：dummy 模式下不再做 vLLM 侧 staging，依赖 0.3.14 才有的
+# register_external_buffer / prepare_buffer / CopyToHost（0.3.13 没有，
+# 那一版的 dummy client 只能映射共享内存）。升级这个 pin 前必须重新验证 KV 读回。
+ARG MOONCAKE_VERSION=0.3.14
 RUN pip install --no-cache-dir --index-url https://pypi.org/simple --no-deps \
-    mooncake-transfer-engine nvidia-cuda-runtime-cu12 \
+    "mooncake-transfer-engine==${MOONCAKE_VERSION}" nvidia-cuda-runtime-cu12 \
  && CU12_LIB="$(python3 -c 'import nvidia.cuda_runtime as m, os; print(os.path.join(list(m.__path__)[0], "lib"))')" \
  && test -e "${CU12_LIB}/libcudart.so.12" \
  && echo "${CU12_LIB}" > /etc/ld.so.conf.d/zz-cuda12-for-mooncake.conf \

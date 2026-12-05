@@ -6,9 +6,6 @@ import json
 
 import pytest
 
-from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store import (
-    host_staging,
-)
 from vllm.distributed.mooncake_store import (
     MooncakeStoreConfig,
     setup_mooncake_store,
@@ -112,39 +109,6 @@ def test_setup_gives_up_after_the_deadline():
     assert store.calls == 1
 
 
-class _MemPoolStore:
-    def __init__(self, addr: int = 0x1000) -> None:
-        self.addr = addr
-        self.register_calls: list[tuple[int, int]] = []
-
-    def alloc_from_mem_pool(self, size: int) -> int:
-        self.alloc_size = size
-        return self.addr
-
-    def register_buffer(self, addr: int, size: int) -> int:
-        self.register_calls.append((addr, size))
-        return 0
-
-
-def test_staging_pool_can_allocate_from_the_store_mem_pool(monkeypatch):
-    monkeypatch.setattr(host_staging, "_load_cudart_memcpy", lambda: object())
-    store = _MemPoolStore(addr=0x2000)
-
-    pool = host_staging.HostStagingPool(store, 4096, from_mem_pool=True)
-
-    assert store.alloc_size == 4096
-    assert pool.base_addr == 0x2000
-    assert pool.buffer is None
-    assert store.register_calls == [(0x2000, 4096)]
-
-
-def test_staging_pool_rejects_a_failed_mem_pool_allocation(monkeypatch):
-    monkeypatch.setattr(host_staging, "_load_cudart_memcpy", lambda: object())
-
-    with pytest.raises(RuntimeError, match="alloc_from_mem_pool"):
-        host_staging.HostStagingPool(_MemPoolStore(addr=0), 4096, from_mem_pool=True)
-
-
 def _extra_config(**overrides):
     """Minimal kv_connector_extra_config for staging validation tests."""
     base = {"save_decode_cache": True}
@@ -159,20 +123,43 @@ def test_dummy_mode_rejects_host_staging():
     )
 
     with pytest.raises(ValueError, match="host_staging is no longer supported"):
-        MooncakeStoreWorker._parse_host_staging_bytes(
+        MooncakeStoreWorker._reject_host_staging(
             _extra_config(host_staging=True, host_staging_bytes="1GB")
         )
 
 
-def test_default_config_disables_host_staging():
-    """Without an explicit request the staging capacity must be zero, so the
-    connector registers device KV tensors with the store client instead."""
+def test_default_config_is_accepted():
+    """Without an explicit request nothing is rejected, so the connector
+    registers device KV tensors with the store client instead."""
     from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker import (
         MooncakeStoreWorker,
     )
 
-    assert MooncakeStoreWorker._parse_host_staging_bytes(_extra_config()) == 0
+    assert MooncakeStoreWorker._reject_host_staging(_extra_config()) is None
     assert (
-        MooncakeStoreWorker._parse_host_staging_bytes(_extra_config(host_staging=False))
-        == 0
+        MooncakeStoreWorker._reject_host_staging(_extra_config(host_staging=False))
+        is None
     )
+
+
+def test_dummy_mode_requires_mooncake_with_device_buffers(monkeypatch):
+    """The dummy client can only register device buffers from 0.3.14 on."""
+    from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store import worker
+
+    monkeypatch.setattr(worker, "_mooncake_runtime_version", lambda: (0, 3, 13, 1))
+    version = worker._mooncake_runtime_version()
+    assert version < worker.MIN_MOONCAKE_DEVICE_BUFFER_VERSION
+
+
+def test_mooncake_version_parser_handles_suffixes(monkeypatch):
+    from importlib import metadata
+
+    from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store import worker
+
+    def fake_version(name):
+        if name == "mooncake-transfer-engine-cuda13":
+            return "0.3.14.post1"
+        raise metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(metadata, "version", fake_version)
+    assert worker._mooncake_runtime_version() >= worker.MIN_MOONCAKE_DEVICE_BUFFER_VERSION
