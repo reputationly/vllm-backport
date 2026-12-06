@@ -46,7 +46,8 @@ def test_split_segments_never_cuts_without_boundary():
 
 
 def test_split_segments_cuts_at_whitespace_run_starts():
-    """A cut is either after a newline or right before a whitespace run."""
+    """A cut is either after a newline or right before a space or tab run: the
+    pre-tokenizer joins punctuation with the newlines that follow it."""
     separators = [" ", "  ", "\t", "\u00a0", "\u3000", "\x1c", "\x1f"]
     text = "".join(
         f"part{i}," + separators[i % len(separators)] + '"key"' for i in range(20_000)
@@ -59,7 +60,7 @@ def test_split_segments_cuts_at_whitespace_run_starts():
             assert not nxt[:1].isspace()
         else:
             assert not prev[-1:].isspace()
-            assert nxt[:1].isspace()
+            assert nxt[:1] in (" ", "\t")
 
 
 def test_split_segments_keeps_leading_space_with_next_word():
@@ -136,6 +137,7 @@ def test_segmented_encode_keeps_ids_when_cache_evicts():
         "digits",
         "base64",
         "space_separated",
+        "punct_newline",
     ],
 )
 def test_segmented_encode_matches_whole_string(case):
@@ -156,10 +158,13 @@ def test_segmented_encode_matches_whole_string(case):
         text = "1234567890" * 20_000
     elif case == "space_separated":
         text = " ".join(f"token{i}" for i in range(40_000))
+    elif case == "punct_newline":
+        # Indented lines leave no newline cut; ",\n" is one pre-tokenizer unit.
+        text = "".join(f"    call(arg{i},x),\n" for i in range(40_000))
     else:
         text = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=" * 5_000
     assert len(text) > _SEGMENT_MAX_CHARS
-    assert "\n" not in text if case != "multiline" else True
+    assert "\n" not in text if case not in ("multiline", "punct_newline") else True
 
     tokenizer = DeepseekV41Tokenizer.from_pretrained(TOKENIZER_PATH)
     reference = tokenizer.encode(text, add_special_tokens=False)
