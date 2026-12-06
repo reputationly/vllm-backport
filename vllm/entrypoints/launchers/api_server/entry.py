@@ -19,6 +19,7 @@ from vllm.engine.arg_utils import AsyncEngineArgs
 from vllm.engine.protocol import EngineClient
 from vllm.entrypoints.common.cli_args import init_parser_plugin
 from vllm.logger import configure_logging_from_args, init_logger
+from vllm.sampling_params import SamplingParams
 from vllm.usage.usage_lib import UsageContext
 from vllm.utils.system_utils import decorate_logs
 
@@ -254,7 +255,9 @@ def _validate_vendor_deployment(args) -> None:
         revision=args.revision,
         code_revision=args.code_revision,
     )
-    validate_deployment(hf_config, reasoning_parser=getattr(args, "reasoning_parser", None))
+    validate_deployment(
+        hf_config, reasoning_parser=getattr(args, "reasoning_parser", None)
+    )
 
 
 def main():
