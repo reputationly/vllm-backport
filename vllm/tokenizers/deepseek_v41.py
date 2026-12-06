@@ -39,11 +39,13 @@ _MIN_SEGMENTED_CHARS = 8 * 1024
 # Cut right after a newline whose next character is not whitespace: the word
 # regex never spans it.
 _BOUNDARY_AFTER_NEWLINE = re.compile(r"\n(?=\S)")
-# Cut right before a whitespace run (previous character is non-whitespace).
-# The word regex attaches one leading space to the following word, so the run
-# must stay with the segment that starts at it, never with the one that ends
-# before it. Added tokens contain no whitespace, so this cannot split one.
-_BOUNDARY_BEFORE_WHITESPACE = re.compile(r"(?<=\S)(?=\s)")
+# Cut right before a run starting with a space or tab (previous character is
+# non-whitespace). The word regex attaches one leading space to the following
+# word, so the run must stay with the segment that starts at it, never with the
+# one that ends before it. Not before a newline: punctuation absorbs the
+# newlines that follow it. Added tokens contain no whitespace, so this cannot
+# split one.
+_BOUNDARY_BEFORE_WHITESPACE = re.compile(r"(?<=\S)(?=[ \t])")
 # Only the tail of a window is scanned for a boundary in the common case.
 _BOUNDARY_TAIL_CHARS = 4 * 1024
 
@@ -453,7 +455,7 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
             if nonce not in prompt:
                 if not kwargs.get("tokenize", True):
                     return prompt
-                return self.encode(prompt, add_special_tokens=False, **tokenizer_kwargs)
+                return self._dsv41_encode(prompt, tokenizer_kwargs)
 
             sentinel_re = re.compile(
                 f"{_ESCAPE_OPEN}{nonce}:(.*?){_ESCAPE_CLOSE}", re.DOTALL
@@ -503,7 +505,6 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
                     ids = ids[:max_length]
             return ids
 
-
         def _segment_cache(self) -> "_SegmentTokenCache":
             cache = getattr(self, "_vllm_dsv41_segment_cache", None)
             if cache is None:
@@ -518,6 +519,7 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
             tokenizer_kwargs: dict[str, Any],
         ) -> list[int]:
             """Segmented encode of one region with the added vocabulary disabled."""
+
             def encode_all(text: str) -> list[int]:
                 return plain.encode(text, add_special_tokens=False).ids
 
