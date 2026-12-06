@@ -173,12 +173,10 @@ def _skip_tail_min_remaining(vllm_config: VllmConfig, window: int) -> int | None
     CUDA graph (only the replay batch's metadata hides those rows): the last chunk
     then holds over max_graph_tokens + window tokens, and a chunk cut short shares
     its step with the smallest prefill cap. Encoder inputs can cut one anywhere and
-    priority preemption can return its step's budget. The second window covers the
-    few tokens MTP lookahead or max_model_len shave off a chunk."""
-    if (
-        vllm_config.model_config.supports_multimodal_inputs
-        or vllm_config.scheduler_config.policy == "priority"
-    ):
+    priority preemption can return its step's budget, so requests with encoder
+    inputs never skip. The second window covers the few tokens MTP lookahead or
+    max_model_len shave off a chunk."""
+    if vllm_config.scheduler_config.policy == "priority":
         return None
     compilation = vllm_config.compilation_config
     max_graph_tokens = 0
@@ -270,6 +268,7 @@ class DeepseekV41ModelState(DefaultModelState):
                 )
             # Requests whose every prompt row is read (prompt logprobs) never trim.
             self._keeps_rows_np = np.zeros(self.max_num_reqs, dtype=np.bool_)
+            self._has_mm_np = np.zeros(self.max_num_reqs, dtype=np.bool_)
             self._dropped_before = UvaBufferPool(max_local_reqs + 1, torch.int32)
             self._kv_floor = UvaBufferPool(max_local_reqs, torch.int32)
             # The replay batch's inputs: its rows of the batch, query offsets,
@@ -304,7 +303,10 @@ class DeepseekV41ModelState(DefaultModelState):
             and compilation_config.cudagraph_decoder_replay
             and compilation_config.cudagraph_mode.has_piecewise_cudagraphs()
             and is_breakable_cudagraph_enabled(compilation_config)
-            and get_pp_group().is_first_rank
+            and (
+                get_pp_group().is_first_rank
+                or vllm_config.model_config.requires_raw_input_tokens
+            )
             # The graphs' fixed inputs hold no LoRA mapping and no None input ids.
             and vllm_config.lora_config is None
             and not vllm_config.model_config.enable_prompt_embeds
@@ -337,6 +339,7 @@ class DeepseekV41ModelState(DefaultModelState):
                     or params.prompt_logprob_token_ids is not None
                 )
             ) or self.vllm_config.aux_output_config.enable_return_routed_experts
+            self._has_mm_np[req_index] = bool(new_req_data.mm_features)
 
     def prepare_inputs(
         self, input_batch: InputBatch, req_states: RequestState
@@ -590,7 +593,7 @@ class DeepseekV41ModelState(DefaultModelState):
                     - self._skip_tail_min_remaining
                 )
                 kv_floor = np.where(
-                    prefilling & ~keeps_rows,
+                    prefilling & ~keeps_rows & ~self._has_mm_np[idx_mapping_np],
                     np.minimum(np.maximum(kv_floor, tail_start), seq_lens - 1),
                     kv_floor,
                 )
