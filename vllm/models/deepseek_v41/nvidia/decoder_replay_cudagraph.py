@@ -65,12 +65,19 @@ class DecoderReplayCudaGraphManager(CudaGraphManager):
         # DeepseekV4Model.forward casts input_ids to int64 for native MegaMoE only.
         native = vllm_config.kernel_config.moe_backend in NATIVE_MEGA_MOE_BACKENDS
         ids = torch.int64 if native else torch.int32
-        # hidden_states, positions, input_ids, pre_mix, post_mix, res_mix, residual
+        # hidden_states, positions, input_ids, pre_mix, post_mix, res_mix, residual.
+        # A stage that carries no state into the replay layers hands them the
+        # previous stage's hc streams as hidden_states and None for the last three.
         shapes = [(h,), (), (), (hc,), (hc, 1), (hc, hc), (hc, h)]
+        if not layers.carries_state:
+            shapes[0] = (hc, h)
         dtypes = [act, torch.int64, ids, f32, f32, f32, act]
         n = compilation.max_cudagraph_capture_size
-        self.input_buffers = [
-            torch.zeros(n, *s, dtype=d, device=device) for s, d in zip(shapes, dtypes)
+        self.input_buffers: list[torch.Tensor | None] = [
+            torch.zeros(n, *s, dtype=d, device=device)
+            if layers.carries_state or i < 4
+            else None
+            for i, (s, d) in enumerate(zip(shapes, dtypes))
         ]
 
     def capture_replay_graphs(
@@ -94,7 +101,10 @@ class DecoderReplayCudaGraphManager(CudaGraphManager):
             prepare(desc)
             assert self.layers.replay_batch is not None
             context = self.layers.replay_batch.forward_context
-            inputs = [buf[: desc.num_tokens] for buf in self.input_buffers]
+            inputs = [
+                None if buf is None else buf[: desc.num_tokens]
+                for buf in self.input_buffers
+            ]
 
             def forward_fn(cg_mode: CUDAGraphMode) -> None:
                 with override_forward_context(
@@ -111,11 +121,14 @@ class DecoderReplayCudaGraphManager(CudaGraphManager):
         """Replay the forward context's graph on `rows` of `inputs`."""
         num_rows = rows.shape[0]
         for buf, t in zip(self.input_buffers, inputs):
-            torch.index_select(t, 0, rows, out=buf[:num_rows])
+            assert (buf is None) == (t is None)
+            if buf is not None:
+                assert t is not None
+                torch.index_select(t, 0, rows, out=buf[:num_rows])
         batch_descriptor = get_forward_context().batch_descriptor
         assert batch_descriptor is not None
         num_tokens = batch_descriptor.num_tokens
         outputs = self.breakable_cg_runner(
-            *(buf[:num_tokens] for buf in self.input_buffers)
+            *(None if buf is None else buf[:num_tokens] for buf in self.input_buffers)
         )
         return tuple(out[:num_rows] for out in outputs)

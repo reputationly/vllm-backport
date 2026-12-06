@@ -147,18 +147,8 @@ def test_piecewise_graphs_break_out_by_size():
     write_batch_kv.assert_called_once_with(*states)
 
 
-@pytest.mark.parametrize(
-    ("moe_backend", "ids_dtype"),
-    [
-        ("auto", torch.int32),
-        *((b, torch.int64) for b in sorted(NATIVE_MEGA_MOE_BACKENDS)),
-        *((b, torch.int32) for b in sorted(FLASHINFER_MOE_EP_BACKENDS)),
-    ],
-    ids=str,
-)
-def test_replay_graph_matches_eager(monkeypatch, moe_backend, ids_dtype):
-    """The replay graph of the next captured size pads and runs the rows. Input ids
-    arrive as the model passes them: int32, cast to int64 for native MegaMoE only."""
+def _graph_manager_config(monkeypatch, moe_backend):
+    """The monkeypatched capture context and config the replay graph tests share."""
     monkeypatch.setattr(cudagraph_utils, "get_pp_group", MagicMock)
 
     @contextmanager
@@ -180,6 +170,22 @@ def test_replay_graph_matches_eager(monkeypatch, moe_backend, ids_dtype):
     cfg.model_config.dtype = torch.float32
     cfg.model_config.max_model_len = 64
     cfg.kernel_config.moe_backend = moe_backend
+    return cfg
+
+
+@pytest.mark.parametrize(
+    ("moe_backend", "ids_dtype"),
+    [
+        ("auto", torch.int32),
+        *((b, torch.int64) for b in sorted(NATIVE_MEGA_MOE_BACKENDS)),
+        *((b, torch.int32) for b in sorted(FLASHINFER_MOE_EP_BACKENDS)),
+    ],
+    ids=str,
+)
+def test_replay_graph_matches_eager(monkeypatch, moe_backend, ids_dtype):
+    """The replay graph of the next captured size pads and runs the rows. Input ids
+    arrive as the model passes them: int32, cast to int64 for native MegaMoE only."""
+    cfg = _graph_manager_config(monkeypatch, moe_backend)
 
     def run_layers(hidden, positions, ids, pre, post, mix, residual):
         return residual + hidden[:, None] + positions[:, None, None], pre + ids[:, None]
@@ -203,3 +209,41 @@ def test_replay_graph_matches_eager(monkeypatch, moe_backend, ids_dtype):
         actual = manager.run(rows, states)
     for a, e in zip(actual, run_layers(*(t[rows] for t in states))):
         torch.testing.assert_close(a, e, rtol=0, atol=0)
+
+
+def test_replay_graph_without_carried_state_matches_eager(monkeypatch):
+    """A stage that starts at the first replay layer passes the previous stage's hc
+    streams as hidden_states and post_mix/res_mix/residual as None; the graph is
+    captured and replayed on that path."""
+    cfg = _graph_manager_config(monkeypatch, "auto")
+
+    def run_layers(hidden, positions, ids, pre, post, mix, residual):
+        assert hidden.shape[1:] == (HC, HIDDEN)
+        assert post is None and mix is None and residual is None
+        return hidden[:, 0] + positions[:, None], pre + ids[:, None]
+
+    layers = DecoderReplayLayers(
+        4, run_layers, MagicMock(), set(), "swa", carries_state=False
+    )
+    manager = DecoderReplayCudaGraphManager(cfg, DEVICE, layers)
+
+    def prepare(desc):
+        rows = torch.arange(desc.num_tokens)
+        layers.replay_batch = ReplayBatch(rows, _graph_context(desc.num_tokens))
+
+    manager.capture_replay_graphs(prepare)
+    states = [
+        torch.randn(12, *b.shape[1:], device=DEVICE).to(b.dtype)
+        if b is not None
+        else None
+        for b in manager.input_buffers
+    ]
+    states[2] = torch.arange(12, device=DEVICE, dtype=torch.int32)  # input_ids
+    rows = torch.tensor([11, 2, 7], device=DEVICE)
+    desc = manager.dispatch(2, 3, None, 0)
+    with override_forward_context(_graph_context(desc.num_tokens)):
+        actual = manager.run(rows, states)
+    expected = run_layers(*(None if t is None else t[rows] for t in states))
+    for a, e in zip(actual, expected):
+        torch.testing.assert_close(a, e, rtol=0, atol=0)
+    assert manager.input_buffers[4:] == [None, None, None]
