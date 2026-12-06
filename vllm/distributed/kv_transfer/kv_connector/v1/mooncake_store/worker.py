@@ -1659,6 +1659,21 @@ def _mooncake_runtime_version() -> Version | None:
 class MooncakeStoreWorker:
     """Worker-side component for MooncakeStoreConnector."""
 
+    @staticmethod
+    def _load_get_budget_bytes(store_config: MooncakeStoreConfig) -> int | None:
+        """Byte cap per GET batch, or None to fetch a request in one GET.
+
+        The SSD tier stages through the owner's DirectIO buffer. A dummy-mode
+        client stages every GET through its own host buffer, shared by all
+        ranks and receive threads on the node; a request-sized GET (over 1 GB
+        per rank for a 155K-token MiniMax prompt) fails with INVALID_PARAMS.
+        """
+        if store_config.enable_offload:
+            return DEFAULT_MOONCAKE_DISK_STAGING_BUFFER_BYTES
+        if store_config.mode == "dummy":
+            return envs.VLLM_MOONCAKE_DUMMY_GET_MAX_BYTES
+        return None
+
     # Bare workers built with __new__ in tests read these defaults.
     _reuse_pd_transfer_engine: bool = False
     _dummy_mode: bool = False
@@ -1882,10 +1897,8 @@ class MooncakeStoreWorker:
                 "may exceed the owner DirectIO budget."
             )
 
-        self.disk_offload_buffer_budget_bytes = (
-            DEFAULT_MOONCAKE_DISK_STAGING_BUFFER_BYTES
-            if store_config.enable_offload
-            else None
+        self.disk_offload_buffer_budget_bytes = self._load_get_budget_bytes(
+            store_config
         )
 
         # Start lookup server on rank 0 for scheduler-side prefix queries
