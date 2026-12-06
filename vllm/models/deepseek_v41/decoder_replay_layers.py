@@ -48,6 +48,9 @@ class DecoderReplayLayers:
     first replay layer's SWA metadata, built with the batch's window starts.
     `has_early_aux` tells whether layers before the replay layers capture aux
     hidden states, which the forward holds across the replay layers.
+    `carries_state` is False on a stage that starts at the first replay layer:
+    no earlier layer ran, so `post_mix`, `res_mix` and `residual` reach the
+    replay layers as None.
     """
 
     def __init__(
@@ -58,6 +61,7 @@ class DecoderReplayLayers:
         metadata_prefixes: set[str],
         first_swa_prefix: str,
         has_early_aux: Callable[[], bool] = lambda: False,
+        carries_state: bool = True,
     ) -> None:
         self.window = window
         self.run_layers = run_layers
@@ -65,6 +69,7 @@ class DecoderReplayLayers:
         self.metadata_prefixes = metadata_prefixes
         self.first_swa_prefix = first_swa_prefix
         self.has_early_aux = has_early_aux
+        self.carries_state = carries_state
         # Set by the model state every step; None runs the layers on the batch.
         self.replay_batch: ReplayBatch | None = None
         # Set by the model state with replay graphs: PIECEWISE model graphs of
