@@ -369,13 +369,15 @@ class MultiprocExecutor(Executor):
         Only safe with spawn (fork passes inherited fds from one worker to the
         next) and when nothing changes process-global state around each start:
         OpenMP env setup on the CPU backend and the NUMA numactl wrapper both
-        patch os.environ / the multiprocessing executable per worker.
+        patch os.environ / the multiprocessing executable per worker. An
+        unresolved `numa_bind=None` counts as NUMA: automatic binding is decided
+        inside the first worker start and then wraps every one of them.
         """
         return (
             inherited_fds is None
             and self.local_world_size > 1
             and not current_platform.is_cpu()
-            and not self.parallel_config.numa_bind
+            and self.parallel_config.numa_bind is False
         )
 
     def _start_workers_concurrently(
