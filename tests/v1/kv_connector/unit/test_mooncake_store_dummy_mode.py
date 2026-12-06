@@ -196,3 +196,34 @@ def test_dummy_mode_rejects_reuse_pd_transfer_engine():
 
     source = inspect.getsource(worker.MooncakeStoreWorker.__init__)
     assert "reuse_pd_transfer_engine is not supported in dummy mode" in source
+
+
+def test_dummy_mode_caps_each_get_below_the_client_buffer(monkeypatch):
+    """A request-sized GET overflows the node client's shared staging buffer
+    (INVALID_PARAMS); dummy mode must split loads into byte-capped batches."""
+    from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store import worker
+
+    monkeypatch.setenv("VLLM_MOONCAKE_DUMMY_GET_MAX_BYTES", str(64 * 1024**2))
+    budget = worker.MooncakeStoreWorker._load_get_budget_bytes(_dummy_config())
+    assert budget == 64 * 1024**2
+
+    # 1217 keys of ~0.98 MB: one MiniMax rank's GET for a 155K-token prompt.
+    key_bytes = 983_040
+    keys = [f"k{i}" for i in range(1217)]
+    batches, oversize = worker._split_disk_offload_load_batches(
+        keys,
+        [[i] for i in range(len(keys))],
+        [[key_bytes] for _ in keys],
+        worker._get_usable_disk_offload_buffer_budget_bytes(budget),
+        budget,
+    )
+    assert oversize is None
+    assert [k for batch_keys, _, _ in batches for k in batch_keys] == keys
+    assert all(len(b) * key_bytes <= budget for b, _, _ in batches)
+
+
+def test_embedded_mode_keeps_single_get_loads():
+    from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store import worker
+
+    config = _dummy_config(mode="embedded", client_server_address="")
+    assert worker.MooncakeStoreWorker._load_get_budget_bytes(config) is None
