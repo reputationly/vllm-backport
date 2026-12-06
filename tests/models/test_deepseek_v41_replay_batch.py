@@ -275,7 +275,10 @@ def test_prompt_logprobs_requests_keep_their_rows(state):
                     ),
                 )
                 state.add_request(
-                    7, SimpleNamespace(replay_start=0, sampling_params=params)
+                    7,
+                    SimpleNamespace(
+                        replay_start=0, sampling_params=params, mm_features=[]
+                    ),
                 )
                 replay, build = _prepare(state, batch, cg_mode)
                 assert replay is not None
@@ -296,7 +299,10 @@ def test_prompt_logprobs_requests_keep_their_rows(state):
                 torch.testing.assert_close(actual, expected)
 
                 state.add_request(
-                    7, SimpleNamespace(replay_start=0, sampling_params=SamplingParams())
+                    7,
+                    SimpleNamespace(
+                        replay_start=0, sampling_params=SamplingParams(), mm_features=[]
+                    ),
                 )
                 replay, _ = _prepare(state, batch, cg_mode)
                 assert replay is not None
@@ -375,6 +381,7 @@ def test_aux_output_requests_keep_every_routing_row(state, cg_mode):
             SimpleNamespace(
                 replay_start=0,
                 sampling_params=SamplingParams(),
+                mm_features=[],
             ),
         )
     batch = _input_batch(QUERY_LENS, SEQ_LENS, PREFILLING)
@@ -515,6 +522,9 @@ def test_zero_prefix_window_warms_gather_and_skips_pad(monkeypatch):
     cfg.model_config.is_multimodal_model = False
     cfg.scheduler_config.max_num_seqs = 16
     cfg.scheduler_config.max_num_batched_tokens = 1024
+    cfg.scheduler_config.max_num_scheduled_tokens = None
+    cfg.scheduler_config.long_prefill_token_threshold = 0
+    cfg.speculative_config = None
     cfg.parallel_config.data_parallel_size = 1
     cfg.parallel_config.prefill_context_parallel_size = 1
     cfg.compilation_config.fast_moe_cold_start = False
@@ -603,12 +613,25 @@ def test_prefill_replays_only_the_prompt_tail(state):
     assert chunk(371, 100) == (None, None)
 
 
+def test_prefill_with_encoder_inputs_replays_its_whole_window(state):
+    """Encoder inputs can cut a chunk anywhere, so such a prompt never skips its
+    tail: every chunk replays its last WINDOW rows."""
+    state._has_mm_np[0] = True
+    batch = replace(
+        _input_batch([200], [200], [True]),
+        prefill_len_np=np.array([500], dtype=np.int32),
+        num_computed_prefill_tokens_np=np.array([0], dtype=np.int32),
+    )
+    replay, _ = _prepare(state, batch, CUDAGraphMode.NONE)
+    assert replay.rows.tolist() == list(range(200 - WINDOW, 200))
+
+
 @pytest.mark.parametrize(
     ("override", "min_remaining"),
     [
         ({}, 512 + 2 * WINDOW),
         ({"long_prefill_token_threshold": 640}, None),
-        ({"supports_multimodal_inputs": True}, None),
+        ({"supports_multimodal_inputs": True}, 512 + 2 * WINDOW),  # per request
         ({"policy": "priority"}, None),
         ({"max_num_new_slots_for_drafting": 63}, None),  # taken per request
         ({"num_speculative_tokens": 64}, None),  # adaptive verification drops all
