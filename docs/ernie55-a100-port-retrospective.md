@@ -1232,7 +1232,7 @@ MultiMax 融合）才是我们这次崩溃的最可能来源——它们同样**
 --max-num-queued-tokens=1000000 --max-num-queued-reqs=32
 --moe-backend=marlin --disable-custom-all-reduce --enable-prefix-caching
 --compilation-config={"cudagraph_mode":"FULL_DECODE_ONLY","max_cudagraph_capture_size":32}
---kv-transfer-config={MooncakeStoreConnector, save_decode_cache:true, host_staging:true}
+--kv-transfer-config={MooncakeStoreConnector, save_decode_cache:true}   # host_staging 已废弃（0.3.14 客户端自带中转）
 env: NCCL_ALGO=Ring, OMP_NUM_THREADS=8, VLLM_USE_BREAKABLE_CUDAGRAPH=0
 ```
 
@@ -1682,5 +1682,27 @@ Using MarlinLinearKernel for CompressedTensorsWNA16
 
 **投入产出比已经很清楚：INT8 是当前唯一可交付的 A100 方案**；W4 需要补完内核级
 单元测试后才值得继续（预计还要 1–2 天，且仍不确定精度能否达标）。
+
+---
+
+## 34. INT8 vs BF16 全量对拍（2026-12-07，生产集群 20 卡）
+
+终于把 §33.4 里那个"未闭环项"补上了：**用 5 台生产节点（20 卡，TP4×PP5）跑了 BF16 43 层基线**，
+与 INT8 在完全相同的镜像/参数/权重下对比。
+
+| 指标 | BF16 | INT8 | 判定 |
+|---|---|---|---|
+| **PPL**（227 tok）| 4.7353 | 4.6893 | **−0.97%，无退化** |
+| **22 题客观集** | 16/22 | **19/22** | INT8 ≥ BF16 |
+| L2 top-1 一致率 | — | 83.3%（50/60）| 见下 |
+| mean\|Δlogprob\|(top-1) | — | **0.0466** | ✅ 门槛 ≤0.15 |
+
+判读：
+1. **top-1 83% 不代表精度掉 17%** —— top-1 概率差仅 0.047 nats，翻转发生在近乎并列的候选间；
+2. KL 0.778 是本脚本 top-5 截断 + 缺失 token 记 −30 造成的算法假象，不作为结论；
+3. 聚合指标（PPL、任务分）都显示**无损**，说明 `experts_int8`（W8A8）在本模型上可用；
+4. 线上"18/22"这类数字来自**判分严格 + 思考吃满 max_tokens**，不是量化损失。
+
+明细与复现见 `docs/deployment/ernie55-port/quant-ab/`。
 
 *本文档由本轮适配过程整理，所有数字均可追溯到 `HANDOFF-ernie55-a100-port.md` 中对应小节（§7.x 按时间顺序记录了每一步）。*
