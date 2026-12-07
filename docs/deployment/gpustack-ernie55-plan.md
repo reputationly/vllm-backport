@@ -298,3 +298,43 @@ GPUStack 2.2.3 的路由模型：`model_routes`（对外模型名）→ `model_r
 **解决**：重启 `gpustack-2.2.3`（约 10–30s 网关中断，模型容器不受影响），或用控制台/API 正规改一次触发刷新。
 
 回滚脚本：`rollback_ernie_route.sql`（删掉上述 4 张表的 5 行）。
+
+## 8. 路由结论：手工入库不可行，必须走平台生命周期（2026-12-08 07:20）
+
+### 8.1 试过什么
+
+按 `model_providers` / `model_routes` / `model_route_targets` / `model_instances` 四张表手工插入
+（脚本 `register_ernie.sql` / `reg2.sql` / `reg4.sql`），并重启了 `gpustack-2.2.3` 清缓存。
+
+| 阶段 | 结果 |
+|---|---|
+| 插入 provider + route | 网关 `/v1/models` **能列出** `ernie-5.5-flash` |
+| 调用 `/v1/chat/completions` | 404 `Model not found`（ACL 缓存；重启后消失）|
+| 加 `models` 行 + route 联表 + `model_route_principals` | 变成 404 `no running instances available` |
+| 加 `model_instances`（RUNNING, port 40140） | 变成 404 `No running model instance found for model name: 2072` |
+
+### 8.2 根因（读源码确认）
+
+1. `ModelRouteService.resolve_route_targets()` 是 `@locked_cached()`，且**只返回 `model_id is not None` 的 target**
+   → 纯 provider 路由拿不到；
+2. 实际转发走 `routes/worker/proxy.py:172`，它用
+   `app.state.get_instance_port_by_model_instance_id(id)` —— 这张 **instance_id → port 的映射是 worker agent 上报时建的内存表**，
+   手工插入的行不在表里 → 404；
+3. 更关键：GPUStack 的 **controller 会清洗**非它管理的行——实测几分钟后
+   target 变成 `UNAVAILABLE`、instance 变成 `ERROR`。
+
+⇒ **手工写库这条路的结论：走不通**（已全部回滚，回滚脚本 `rollback2.sql`）。
+回滚后网关目录恢复到原来的 6 个模型，全部正常（实测 m3.1 / dsv41 均可用）。
+
+### 8.3 让它"有路由"的两条正路
+
+| 方案 | 做法 | 障碍 |
+|---|---|---|
+| **A. 打通 mp 多节点** | GPUStack vLLM 后端只支持 `mp`（`--nnodes/--node-rank` 由它注入）| follower 报 `AssertionError: collective_rpc should not be called on follower node`，属 fork 内部实现问题 |
+| **B. Custom 后端 + run_command** | `backend=Custom` + `image_name=arm64-sm80-ernie55-…` + `run_command`（支持 `{model_path}/{port}/{worker_ip}/{gpu_ids}` 占位符）；由 GPUStack 自己拉起容器 → 实例正常上报 → 路由自动生效 | custom 后端**不注入** nnodes/node-rank，需要 entrypoint 按节点 IP 自举 ray（head 提供服务端口，其余只作 ray worker）；且要确认 `distributed_inference_across_workers` 下每节点实例的上报行为 |
+
+### 8.4 当前状态
+
+- ✅ ERNIE 服务在 **http://10.0.0.229:40140/v1** 正常（16 卡，KV 2.39M，chat 冒烟通过）
+- ✅ GPUStack 目录已回滚干净，6 个既有模型全部正常
+- ⏳ 平台路由：待按 A 或 B 完成（推荐 B，不改 vLLM 内部）
