@@ -248,3 +248,53 @@ swr.cn-central-221.ovaijisuan.com/reputationly/vllm-backport:arm64-sm80-ernie55-
 |---|---|---|
 | **A. GPUStack 上用 ray** | 模型容器启动脚本里先拉起 ray（head/worker），再用 `--distributed-executor-backend ray` | 偏离现网 mp 惯例；需要一个 entrypoint wrapper |
 | **B. 打通 mp** | 对照 gpustack 生成的实际命令逐字 diff（容器网络 `container:pause`、`--host` 用本机 IP、端口同号等），或问 fork 作者 mp 下 PP 的正确姿势 | 需要 fork 内部知识 |
+
+## 7. 实施：ERNIE 已在生产集群跑起来 + 路由注册（2026-12-08 凌晨）
+
+### 7.1 服务已上线（ray 后端，绕开 mp 阻塞）
+
+```
+节点：llm21(head,10.0.0.229) + llm26 + llm45 + llm46  = 16 卡
+镜像：arm64-sm80-ernie55-20261208b（老基座 + 插件 + 全部补丁）
+后端：ray（VLLM_USE_RAY_V2_EXECUTOR_BACKEND=1，RAY_ADDRESS=10.0.0.229:6800）
+参数：TP4×PP4 / experts_int8 / DSpark(3) / kv fp8 / block 256 / chunk 4096 / util 0.86
+      + FULL_DECODE_ONLY(capture 32) + long-prefill 8192 + disable-custom-all-reduce
+端点：http://10.0.0.229:40140/v1
+```
+
+实测：
+```
+startup=1  http=200
+GPU KV cache size: 2,389,241 tokens（1M 上下文并发 2.28×）
+Using TRITON Int8 MoE backend
+chat 冒烟：{"content":"4"}（reasoning 与 content 正确分离）
+```
+
+> 期间补上两个镜像里缺的补丁：`patch_dspark_npredict`（否则 DSpark 启动除零）、
+> `patch_renderer2.py`（本插件版本没有 `_render_ids` 锚点，改为直接插到 `class Ernie5_5Renderer` 里）。
+
+### 7.2 路由注册（GPUStack 侧）
+
+GPUStack 2.2.3 的路由模型：`model_routes`（对外模型名）→ `model_route_targets`（指向
+`model_id` 或 `provider_id`）→ `model_providers`（外部 OpenAI 兼容端点）。
+
+已按 `hy4-flash-local` 的先例插入（脚本见本目录 `register_ernie.sql` / `reg2.sql`）：
+
+| 表 | 行 |
+|---|---|
+| `model_providers` | id **9** `ernie55-a100-local`，`config={"type":"openai","openaiCustomUrl":"http://10.0.0.229:40140/v1"}` |
+| `model_routes` | id **100** `ernie-5.5-flash`，access_policy AUTHED，`created_model_id=95` |
+| `model_route_targets` | id **109** → provider 9，weight 100，state ACTIVE，`overridden_model_name='ernie55'` |
+| `models` | id **95** `ernie-5.5-flash`，**replicas=0**（只是为了让名字进入 ACL，不会被 GPUStack 拉起） |
+| `model_route_principals` | route 100 → principal 1（admin）|
+
+验证：
+- ✅ 网关 `GET http://10.0.0.203/v1/models` **已列出 `ernie-5.5-flash`**
+- ❌ `POST /v1/chat/completions` 仍返回 `404 Model not found`
+
+**原因**：GPUStack 服务端把"用户可访问的模型名集合"**缓存在内存**里，只在其内部变更事件时刷新；
+直接写库不会触发事件。日志可见：`Access denied: model_name='ernie-5.5-flash' user_id=1 accessible=[…]`（列表里没有 ernie）。
+
+**解决**：重启 `gpustack-2.2.3`（约 10–30s 网关中断，模型容器不受影响），或用控制台/API 正规改一次触发刷新。
+
+回滚脚本：`rollback_ernie_route.sql`（删掉上述 4 张表的 5 行）。
