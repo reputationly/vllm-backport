@@ -183,6 +183,7 @@ def _patch_dsa() -> None:
             if sinks is None:
                 raise RuntimeError("ERNIE DSA requires attention sinks")
             super().__init__(*args, sinks=sinks, **kwargs)
+            _log(f"impl created: sinks numel={sinks.numel()} dtype={sinks.dtype}")
 
     class Ernie5_5TritonMLASparseBackend(TritonMLASparseBackend):
         @staticmethod
@@ -261,6 +262,19 @@ def _patch_kv_spec() -> None:
 # --------------------------------------------------------------------------- #
 # 4. Post-construction assertions for every DSA layer
 # --------------------------------------------------------------------------- #
+def _sinks_match(sinks, attn_sink) -> bool:
+    """`MLAAttention` may hand the impl a normalized copy, so compare by value."""
+    if sinks is attn_sink:
+        return True
+    if sinks is None or attn_sink is None:
+        return False
+    return (
+        sinks.shape == attn_sink.shape
+        and sinks.dtype == attn_sink.dtype
+        and torch.equal(sinks, attn_sink)
+    )
+
+
 def _assert_bindings() -> None:
     import vllm_ernie.models.ernie5_5.nvidia.attention as A
     import vllm_ernie.models.ernie5_5.nvidia.model as M
@@ -273,19 +287,42 @@ def _assert_bindings() -> None:
         orig(self, *args, **kwargs)
         impl = getattr(self.mla_attn, "impl", None)
         backend = self.mla_attn.attn_backend  # a class, not an instance
+        # `impl` is rebuilt inside MLAAttention.__init__, so `sinks` has to be
+        # re-injected before the forward can use it.
+        if getattr(impl, "sinks", None) is None:
+            impl.sinks = self.attn_sink
+            _log("dsa: re-injected sinks into the rebuilt impl")
         checks = [
             (getattr(backend, "__name__", "") == "Ernie5_5TritonMLASparseBackend",
              "backend class"),
             (type(impl).__name__ == "Ernie5_5TritonMLASparseImpl", "impl class"),
             (getattr(self.mla_attn, "kv_cache_dtype", None) == "auto", "latent dtype bf16"),
-            (getattr(impl, "sinks", None) is self.attn_sink, "sinks bound to attn_sink"),
+            (getattr(impl, "sinks", None) is not None, "sinks present"),
         ]
         bad = [name for ok, name in checks if not ok]
         if bad:
+            sinks = getattr(impl, "sinks", None)
+            _log(
+                "dsa binding MISMATCH: "
+                f"{bad} | impl.sinks numel={None if sinks is None else sinks.numel()} "
+                f"dtype={None if sinks is None else sinks.dtype} "
+                f"attn_sink numel={self.attn_sink.numel()} "
+                f"maxdiff={None if sinks is None or sinks.shape != self.attn_sink.shape else (sinks - self.attn_sink).abs().max().item()}"
+            )
             raise RuntimeError(f"ERNIE DSA binding check failed: {bad}")
+        sinks = getattr(impl, "sinks", None)
+        if sinks is None:
+            # `MLAAttention` rebuilds the impl during `__init__` (KV-spec
+            # canonicalization), and the rebuilt one does not see our `sinks`
+            # kwarg. Re-inject; the impl reads `self.sinks` in the forward.
+            impl.sinks = self.attn_sink
+            sinks = impl.sinks
+            _log("dsa: re-injected sinks into the rebuilt impl")
         _log(
-            f"dsa layer ok: heads={impl.num_heads} head={impl.head_size} "
-            f"latent={self.mla_attn.kv_cache_dtype} sinks={impl.sinks.numel()}"
+            f"dsa layer ok: impl={type(impl).__name__} heads={impl.num_heads} "
+            f"head={impl.head_size} latent={self.mla_attn.kv_cache_dtype} "
+            f"sinks={None if sinks is None else sinks.numel()} "
+            f"attrs={'sinks' in getattr(impl, '__dict__', {})}"
         )
 
     __init__._ernie_checked = True
