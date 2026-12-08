@@ -64,8 +64,25 @@ class TritonMLASparseImpl(XPUMLASparseImpl):
     # them; the query stays bf16 and the kernel decodes K on load.
     supports_fp8_kv = True
 
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(
+        self, *args, sinks: torch.Tensor | None = None, **kwargs
+    ) -> None:
         super().__init__(*args, **kwargs)
+        if sinks is not None:
+            if sinks.dtype != torch.float32:
+                raise ValueError(
+                    f"Triton sparse MLA sinks must be float32, got {sinks.dtype}"
+                )
+            if sinks.ndim != 1 or sinks.numel() != self.num_heads:
+                raise ValueError(
+                    "Triton sparse MLA sinks must have shape "
+                    f"({self.num_heads},), got {tuple(sinks.shape)}"
+                )
+            if not sinks.is_contiguous():
+                raise ValueError("Triton sparse MLA sinks must be contiguous")
+        # This kernel decodes K inline and applies `sm_scale`, so it is the only
+        # sparse-MLA kernel that can fold the sink into the softmax denominator.
+        self.sinks = sinks
         self._fp8_k_scale = 1.0
         self._sm_count: int | None = None
         if self.topk_indices_buffer is not None:
@@ -93,6 +110,7 @@ class TritonMLASparseImpl(XPUMLASparseImpl):
                 sm_scale=self.softmax_scale,
                 num_kv_splits=splits,
                 sm_count=self._sm_count,
+                sinks=self.sinks,
             )
 
     def forward_mqa(
@@ -124,6 +142,7 @@ class TritonMLASparseImpl(XPUMLASparseImpl):
             sm_scale=self.softmax_scale,
             sm_count=self._sm_count,
             k_scale=self._fp8_k_scale,
+            sinks=self.sinks,
         )
         return output
 

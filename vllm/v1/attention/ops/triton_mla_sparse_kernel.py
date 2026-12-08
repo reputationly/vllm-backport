@@ -201,6 +201,9 @@ def _sparse_mla_kernel_final(
     BLOCK_DMODEL: tl.constexpr,
     BLOCK_DPE: tl.constexpr,
     FP8_KV: tl.constexpr,
+    HAS_SINK: tl.constexpr = False,
+    LOG2E_C: tl.constexpr = 1.4426950408889634,
+    sinks_ptr=None,  # [num_heads_q] fp32, natural-log attention sinks
     fp8_lut_ptr=None,  # pre-SM89 CUDA: e4m3 -> bf16 table for a uint8 cache view
 ):
     """Single-pass fast path: full topk, write final bf16 output directly."""
@@ -212,7 +215,7 @@ def _sparse_mla_kernel_final(
     cur_head = cur_head_id * VALID_BLOCK_H + tl.arange(0, BLOCK_H)
     mask_h = (cur_head < (cur_head_id + 1) * VALID_BLOCK_H) & (cur_head < h_q)
 
-    acc, _, e_sum = _sparse_mla_compute_tile(
+    acc, e_max, e_sum = _sparse_mla_compute_tile(
         q_buffer,
         k_buffer,
         indices_ptr,
@@ -239,15 +242,34 @@ def _sparse_mla_kernel_final(
         fp8_lut_ptr,
     )
 
-    # Guard against queries with zero valid KV (e_sum == 0 → NaN from 0/0).
-    e_sum_safe = tl.where(e_sum > 0, e_sum, 1.0)
     offs_dv = tl.arange(0, BLOCK_DV)
+    # A fully masked tile sets `qk == NEG_LARGE` on every lane, so
+    # `p = exp2(qk - n_e_max) = exp2(0) = 1`: `e_sum` counts the masked lanes
+    # instead of collapsing to 0. `e_sum > 0` therefore cannot detect an empty
+    # row; the sentinel survives in `e_max`.
+    # `-1e30` is the sentinel `_sparse_mla_compute_tile` leaves in `e_max`.
+    has_valid = e_max > (-1.0e30 * 0.5)
+    if HAS_SINK:
+        # Sinks are natural-log units and are not multiplied by sm_scale.
+        # `acc`/`e_sum` are relative to `e_max` (log2 domain); rescaling both to
+        # the joint max lets the sink mass join the same denominator without
+        # overflowing.
+        sink = tl.load(sinks_ptr + cur_head, mask=mask_h, other=0.0).to(tl.float32)
+        sink = sink * LOG2E_C
+        m = tl.maximum(e_max, sink)
+        num = acc * tl.exp2(e_max[:, None] - m[:, None])
+        denom = e_sum * tl.exp2(e_max - m) + tl.exp2(sink - m)
+    else:
+        num = acc
+        denom = e_sum
+    denom_safe = tl.where(denom > 0, denom, 1.0)
+    out = tl.where(has_valid[:, None], num / denom_safe[:, None], 0.0)
     tl.store(
         out_ptr
         + cur_q * stride_out_token
         + cur_head[:, None] * stride_out_head
         + offs_dv[None, :],
-        (acc / e_sum_safe[:, None]).to(tl.bfloat16),
+        out.to(tl.bfloat16),
         mask=mask_h[:, None],
     )
 
@@ -370,6 +392,8 @@ def _sparse_mla_merge_kernel(
     BLOCK_H: tl.constexpr,
     BLOCK_DV: tl.constexpr,
     BLOCK_DV_TILE: tl.constexpr,
+    HAS_SINK: tl.constexpr = False,
+    sinks_ptr=None,  # [num_heads_q] fp32, natural-log attention sinks
 ):
     """Stage 2: N-way online-softmax merge of per-split `(out, lse)` tiles.
 
@@ -419,15 +443,40 @@ def _sparse_mla_merge_kernel(
         e_sum = e_sum * old_scale + exp_logic
         e_max = n_e_max
 
-    e_sum_safe = tl.where(e_sum > 0, e_sum, 1.0)
+    # `e_max` is in natural-log units here (mid_lse) and keeps the -1e30
+    # sentinel for rows/splits without any valid index.
+    has_valid = e_max > (-1.0e30 * 0.5)
+    if HAS_SINK:
+        sink = tl.load(sinks_ptr + cur_head, mask=mask_h, other=0.0).to(tl.float32)
+        m = tl.maximum(e_max, sink)
+        num = acc * tl.exp(e_max[:, None] - m[:, None])
+        denom = e_sum * tl.exp(e_max - m) + tl.exp(sink - m)
+    else:
+        num = acc
+        denom = e_sum
+    denom_safe = tl.where(denom > 0, denom, 1.0)
+    out = tl.where(has_valid[:, None], num / denom_safe[:, None], 0.0)
     tl.store(
         out_ptr
         + cur_q * stride_out_token
         + cur_head[:, None] * stride_out_head
         + offs_dv[None, :],
-        (acc / e_sum_safe[:, None]).to(tl.bfloat16),
+        out.to(tl.bfloat16),
         mask=mask_h[:, None] & mask_dv[None, :],
     )
+
+
+_DUMMY_SINKS: dict[int, torch.Tensor] = {}
+
+
+def _dummy_sinks(device: torch.device) -> torch.Tensor:
+    """Stand-in pointer for the `HAS_SINK=False` compilations (never loaded)."""
+    key = device.index if device.index is not None else -1
+    buf = _DUMMY_SINKS.get(key)
+    if buf is None:
+        buf = torch.zeros(1, dtype=torch.float32, device=device)
+        _DUMMY_SINKS[key] = buf
+    return buf
 
 
 @functools.lru_cache(maxsize=256)
@@ -458,6 +507,7 @@ def triton_mla_sparse_attention(
     num_kv_splits: int | None = None,
     sm_count: int | None = None,
     k_scale: float = 1.0,
+    sinks: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Sparse MLA attention over topk indices.
 
@@ -470,6 +520,11 @@ def triton_mla_sparse_attention(
         num_kv_splits: override auto-heuristic; None/0 = auto, 1 = force single-pass.
         sm_count:  cached device SM count for the split heuristic.
         k_scale:   per-tensor scale of an e4m3 `kv`.
+        sinks:     optional [num_heads_q] fp32 attention sinks in **natural-log**
+                   units (not scaled by `sm_scale`). Adds `exp(sink)` to the
+                   softmax denominator; rows with no valid index return 0. When
+                   omitted the kernel compiles without any sink code, so the
+                   generated code is unchanged for existing callers.
 
     Returns:
         out:   [num_tokens, num_heads_q, _BLOCK_DV] bf16
@@ -497,6 +552,20 @@ def triton_mla_sparse_attention(
         f"topk ({index_topk}) must be a multiple of the smallest autotune "
         f"BLOCK_N ({_MIN_BLOCK_N})"
     )
+
+    if sinks is not None:
+        assert sinks.dtype == torch.float32, (
+            f"sparse MLA sinks must be float32, got {sinks.dtype}"
+        )
+        assert sinks.ndim == 1 and sinks.numel() == num_heads_q, (
+            "sparse MLA sinks must have shape "
+            f"({num_heads_q},), got {tuple(sinks.shape)}"
+        )
+        assert sinks.is_contiguous(), "sparse MLA sinks must be contiguous"
+        assert sinks.device == q.device, "sparse MLA sinks must live with q"
+    has_sink = sinks is not None
+    # `HAS_SINK` compiles the loads out; the pointer still has to be a tensor.
+    sinks_arg = sinks if has_sink else _dummy_sinks(q.device)
 
     kv_group_num = num_heads_q
     num_head_groups = triton.cdiv(num_heads_q, min(_BLOCK_H, kv_group_num))
@@ -538,6 +607,9 @@ def triton_mla_sparse_attention(
             BLOCK_DMODEL=_BLOCK_DMODEL,
             BLOCK_DPE=block_dpe,
             FP8_KV=fp8_kv,
+            HAS_SINK=has_sink,
+            LOG2E_C=LOG2E,
+            sinks_ptr=sinks_arg,
             **fp8_kwargs,
         )
         return out if k_scale == 1.0 else out.mul_(k_scale)
@@ -591,6 +663,8 @@ def triton_mla_sparse_attention(
         BLOCK_H=_MERGE_BLOCK_H,
         BLOCK_DV=_BLOCK_DV,
         BLOCK_DV_TILE=_MERGE_BLOCK_DV_TILE,
+        HAS_SINK=has_sink,
+        sinks_ptr=sinks_arg,
         num_warps=2,
     )
     return out if k_scale == 1.0 else out.mul_(k_scale)
