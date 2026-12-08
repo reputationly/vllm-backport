@@ -1705,4 +1705,32 @@ Using MarlinLinearKernel for CompressedTensorsWNA16
 
 明细与复现见 `docs/deployment/ernie55-port/quant-ab/`。
 
+
+---
+
+## 35. 【重要更正】DSA 层权重从未正确加载（2026-12-08 审计）
+
+审计结论见 `docs/deployment/ernie55-port/dsa-audit-findings.md`，要点：
+
+- checkpoint 里的 **DSA 层（第 7/14/21/28/35/42 层）是插件原生 MLA 结构**
+  （`q_a_proj/kv_a_proj_with_mqa/kv_b_proj/q_b_proj` + `indexer.*`），
+  而 HCA 层才是 DSV4 结构（`linear_q_down_proj/linear_o_group_proj/...`）；
+- 我们的 A100 适配用 `rc5_compat` 把 **DSA 层也换成了 HCA-Ampere 类**，
+  于是每个 DSA 层：`fused_wqa_wkv`、`wq_b`、`wo_a` **无来源（未初始化）**，
+  `wo_b`/`o_gate` **被静默截断一半**，`indexer.*` 与 `q_a/kv_a/kv_b/q_b` **整块丢弃**；
+- 之所以长期没暴露：INT8 下不做严格加载检查 + `patch_loader` 跳过 + 残差与 37 个 HCA 层兜底。
+
+**受影响范围**：短问答/常识基本不受影响；**长文档检索、跨段引用、长代码理解不可信**。
+
+**对第 23/25/34 节的更正**：
+
+| 原结论 | 现状 |
+|---|---|
+| INT8 相对 BF16 无量化损失（PPL −0.97%）| ✅ 仍成立（同结构内对比）|
+| 18–19/22、能正常对话 ⇒ 模型可用 | ❌ **不成立**，只能说明 6 层损坏被掩盖 |
+| "DSA 退化为滑窗注意力"| ❌ 实际是**注意力核心投影未初始化**，比退化严重 |
+
+**修复选项**：A) 在 sm80 实现 indexer top-k + sink-capable sparse MLA（成本大）；
+B) 换 H100/H800 用官方插件；C) 明确标注为短上下文降级版；D) FP8 —— ❌ 无关，且 A100 上 NaN。
+
 *本文档由本轮适配过程整理，所有数字均可追溯到 `HANDOFF-ernie55-a100-port.md` 中对应小节（§7.x 按时间顺序记录了每一步）。*
