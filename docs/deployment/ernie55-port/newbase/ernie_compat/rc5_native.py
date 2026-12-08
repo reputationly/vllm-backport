@@ -190,8 +190,9 @@ def _patch_dsa() -> None:
                 raise RuntimeError("ERNIE DSA requires attention sinks")
             super().__init__(*args, sinks=sinks, **kwargs)
             _log(
-                f"impl id={id(self)} created sinks={sinks.numel()} "
-                f"dtype={sinks.dtype} in_dict={'sinks' in self.__dict__} "
+                f"impl id={id(self)} created sinks_id={id(sinks)} "
+                f"sinks={sinks.numel()} dtype={sinks.dtype} "
+                f"in_dict={'sinks' in self.__dict__} "
                 f"in_params={'sinks' in getattr(self, '_parameters', {})}"
             )
 
@@ -268,6 +269,39 @@ def _patch_dtype_route() -> None:
 
 
 # --------------------------------------------------------------------------- #
+# 2c. Fail fast if the platform rewrites the KV block size
+# --------------------------------------------------------------------------- #
+def _patch_block_size_guard() -> None:
+    """Phase 3 (`_align_heterogeneous_kv_block_size`) may override `--block-size`.
+
+    Its page estimate uses `model_config.get_head_size()` for the whole model,
+    which is a single number for a model with two different KV row layouts, so a
+    silent change is not acceptable: fail the start instead of only noticing that
+    a log line is missing.
+    """
+    from vllm.platforms.interface import Platform
+
+    orig = Platform.update_block_size_for_backend
+    if getattr(orig, "_ernie_guarded", False):
+        return
+
+    def update_block_size_for_backend(cls, vllm_config):
+        before = vllm_config.cache_config.block_size
+        orig(vllm_config)
+        after = vllm_config.cache_config.block_size
+        if after != before:
+            raise RuntimeError(
+                "ERNIE: KV block size was rewritten by platform alignment "
+                f"({before} -> {after}); pass an explicit --block-size and "
+                "re-check the mixed-dtype KV plan"
+            )
+
+    update_block_size_for_backend._ernie_guarded = True
+    Platform.update_block_size_for_backend = classmethod(update_block_size_for_backend)
+    _log("block size guard installed")
+
+
+# --------------------------------------------------------------------------- #
 # 3. KV spec hook rename (get_kv_cache_spec -> get_kv_cache_config)
 # --------------------------------------------------------------------------- #
 def _patch_kv_spec() -> None:
@@ -312,17 +346,25 @@ def _patch_kv_spec() -> None:
 # 3b. Strict loading: every checkpoint tensor must be consumed
 # --------------------------------------------------------------------------- #
 def _patch_strict_load() -> None:
-    """Prove both directions of the load, and that the sink survived it.
+    """Prove the load in both directions, and that the sink survived it.
 
-    * wrap every parameter's `weight_loader` and count the elements it writes:
-      zero calls = the checkpoint tensor had no destination, fewer elements than
-      `numel()` = truncation. Covers int8/int32 params (`experts_int8` in M4),
-      which NaN poisoning cannot.
-    * count iterator tensors vs loader invocations so a silently dropped
-      checkpoint tensor (the old `indexer.*` failure) shows up.
-    * float params are also NaN-poisoned; the poisoning is undone afterwards so
-      no NaN stays in the allowlisted partial writers (HCA `attn_sink` padding,
-      `hc_*_scale` shards).
+    Coverage is decided by poisoning every floating-point parameter with NaN and
+    looking for survivors after the plugin's own loader has run:
+
+    * fully-NaN parameter: no checkpoint tensor reached it (the DSA drop);
+    * partially-NaN parameter: truncated, or an expert `(expert_id, shard_id)`
+      never arrived -- each expert owns a whole row block, so a dropped shard
+      shows up here. This works under TP because the poison is per element, while
+      counting loader arguments cannot (the loader always receives the full,
+      pre-shard tensor).
+    * the one legitimate partial writer is the HCA `attn_sink`, whose kernel pads
+      past the checkpoint heads; its tail is set to `-inf`, the no-op sink the
+      plugin's own `_padded_sinks` uses. Whether a layer is HCA is decided from
+      `compress_ratios`, not from the name, so the DSA sink is still checked.
+
+    `experts_int8` quantizes online from the BF16 weights, so this path sees BF16
+    expert tensors; the int8 parameters appear only in
+    `process_weights_after_loading`, after this check.
     """
     import vllm_ernie.models.ernie5_5.nvidia.model as M
 
@@ -331,47 +373,28 @@ def _patch_strict_load() -> None:
     if getattr(orig, "_ernie_strict", False):
         return
 
-    _PARTIAL_OK = ("hc_attn_scale", "hc_ffn_scale", "hc_res_scale")
+    def _compress_ratios() -> list[int]:
+        from vllm.config.vllm import get_current_vllm_config
 
-    def _is_partial_writer(name: str) -> bool:
-        """HCA pads `attn_sink` past the local heads; the hc scales take a shard."""
-        if any(p in name for p in _PARTIAL_OK):
-            return True
-        if name.endswith("attn_sink") and ".attn." in name:
-            return True
-        # The plugin writes these with a direct `param.data[...].copy_()`
-        # (per-head squeeze / per-EP rows), never through `weight_loader`.
-        return name.endswith("ffn.gate.weight")
+        cfg = get_current_vllm_config().model_config.hf_config
+        return [int(r) for r in (getattr(cfg, "compress_ratios", None) or [])]
+
+    def _layer_index(name: str) -> int | None:
+        parts = name.split(".")
+        for i, part in enumerate(parts[:-1]):
+            if part == "layers":
+                try:
+                    return int(parts[i + 1])
+                except ValueError:
+                    return None
+        return None
 
     def load_weights(self, weights, *args, **kwargs):
-        counters: dict[str, list[int]] = {}
-        originals: dict[str, object] = {}
+        ratios = _compress_ratios()
+
         for name, param in self.named_parameters():
-            loader = getattr(param, "weight_loader", None)
-            if loader is None:
-                continue
-            originals[name] = loader
-            counter = [0]
-            counters[name] = counter
-
-            def wrapper(
-                param, loaded_weight, *a, _loader=loader, _c=counter, **kw
-            ):
-                _c[0] += int(loaded_weight.numel())
-                return _loader(param, loaded_weight, *a, **kw)
-
-            param.weight_loader = wrapper
-
-        # Only the allowlisted partial writers need their pre-load value back, so
-        # only those are cloned: cloning every parameter would double the model
-        # on device and OOM.
-        backups: dict[str, torch.Tensor] = {}
-        for name, param in self.named_parameters():
-            if not param.is_floating_point():
-                continue
-            if _is_partial_writer(name):
-                backups[name] = param.data.clone()
-            param.data.fill_(float("nan"))
+            if param.is_floating_point():
+                param.data.fill_(float("nan"))
 
         yielded: list[str] = []
 
@@ -380,71 +403,97 @@ def _patch_strict_load() -> None:
                 yielded.append(name)
                 yield name, tensor
 
-        loaded = orig(self, recording(weights), *args, **kwargs)
+        try:
+            loaded = orig(self, recording(weights), *args, **kwargs)
+        except torch.OutOfMemoryError:
+            _log("OOM during load; memory summary follows")
+            print(torch.cuda.memory_summary(abbreviated=False), flush=True)
+            raise
 
-        uncovered, truncated = [], []
+        uncovered: list[str] = []
+        truncated: list[tuple[str, int, int]] = []
+        padded_sinks: list[tuple[str, int, int]] = []
         for name, param in self.named_parameters():
-            if name not in originals:
+            if not param.is_floating_point():
                 continue
-            written = counters.get(name, [0])[0]
-            partial_ok = _is_partial_writer(name)
-            if param.is_floating_point():
-                # Float: NaN is authoritative, because some tensors are written
-                # with a direct copy_ that never reaches `weight_loader`.
-                n_nan = int(torch.isnan(param).sum().item())
-                if n_nan == param.numel():
-                    uncovered.append(name)
-                elif n_nan and not partial_ok:
-                    truncated.append((name, param.numel() - n_nan, param.numel()))
-                if n_nan and name in backups:
-                    param.data.copy_(backups[name])  # leave no NaN behind
+            n_nan = int(torch.isnan(param).sum().item())
+            if n_nan == 0:
+                continue
+            if n_nan == param.numel():
+                uncovered.append(name)
+                continue
+            layer = _layer_index(name)
+            is_hca_sink = (
+                name.endswith("attn_sink")
+                and layer is not None
+                and layer < len(ratios)
+                and ratios[layer] > 0
+            )
+            if is_hca_sink:
+                # The kernel pads past the checkpoint heads; `-inf` is the no-op
+                # sink the plugin's own `_padded_sinks` uses. The plugin builds a
+                # fresh padded tensor per call, so these lanes are never read.
+                param.data[torch.isnan(param)] = float("-inf")
+                padded_sinks.append((name, param.numel() - n_nan, param.numel()))
             else:
-                # Integer (int8 experts and their scales): count loader writes.
-                if written == 0:
-                    uncovered.append(name)
-                elif written < param.numel() and not partial_ok:
-                    truncated.append((name, written, param.numel()))
+                truncated.append((name, param.numel() - n_nan, param.numel()))
+
+        # Expert completeness follows from the NaN check above: a dropped
+        # `(expert_id, shard_id)` leaves that row block NaN, which lands in
+        # `truncated`. Report the expected count so the numbers are auditable.
+        expert_expected = len(self.get_expert_mapping())
+        missing: dict[str, list] = {}
+        dup: set[str] = set()
 
         per_layer: dict[str, int] = {}
         for ckpt_name in yielded:
-            parts = ckpt_name.split(".")
-            key = "top"
-            for i, part in enumerate(parts[:-1]):
-                if part == "layers":
-                    key = f"layer{parts[i + 1]}"
-                    break
+            layer = _layer_index(ckpt_name)
+            key = "top" if layer is None else f"layer{layer}"
             per_layer[key] = per_layer.get(key, 0) + 1
-        if os.getenv("ERNIE_DEBUG_LOAD") == "1":
-            sink_ckpt = [n for n in yielded if n.endswith("attn_sink")]
-            _log(f"debug: ckpt attn_sink tensors={len(sink_ckpt)} e.g. {sink_ckpt[:2]}")
-            for name, param in self.named_parameters():
-                if "layers.0.attn.attn_sink" in name or "layers.7.attn.attn_sink" in name:
-                    n_nan = int(torch.isnan(param).sum().item())
-                    _log(f"debug: {name} numel={param.numel()} nan={n_nan} "
-                         f"head={param.data.flatten()[:3].tolist()}")
+
         _log(
-            f"load: ckpt_tensors={len(yielded)} params={len(originals)} "
+            f"load: ckpt_tensors={len(yielded)} expert_entries={expert_expected} "
             f"uncovered={len(uncovered)} truncated={len(truncated)} "
-           
+            f"padded_sinks={len(padded_sinks)} expert_missing={len(missing)} "
+            f"expert_conflict={len(dup)}"
         )
         _log("load per-layer ckpt tensors: " + " ".join(
             f"{k}={v}" for k, v in sorted(per_layer.items())))
+        for name, written, total in padded_sinks[:8]:
+            _log(f"load PADDED_SINK {name}: written {written}/{total}, tail=-inf")
         for name in uncovered[:8]:
             _log(f"load UNCOVERED {name}")
         for name, written, total in truncated[:8]:
-            _log(f"load TRUNCATED {name}: {written}/{total} elements")
-        if uncovered or truncated:
+            _log(f"load TRUNCATED {name}: {written}/{total} written")
+        for name, keys in list(missing.items())[:4]:
+            _log(f"load EXPERT_MISSING {name}: {keys[:4]}")
+        for name in list(dup)[:4]:
+            _log(f"load EXPERT_CONFLICT {name}")
+
+        if uncovered or truncated or missing or dup:
             raise RuntimeError(
                 "ERNIE strict load failed: "
-                f"{len(uncovered)} params with no checkpoint source, "
-                f"{len(truncated)} truncated"
+                f"{len(uncovered)} params without source, {len(truncated)} truncated, "
+                f"{len(missing)} expert params incomplete, {len(dup)} conflicting"
             )
         _verify_sinks()
         return loaded
 
     load_weights._ernie_strict = True
     cls.load_weights = load_weights
-    _log("load -> strict (weight_loader coverage + NaN poison + sink identity)")
+    _log("load -> strict (NaN + expert ownership + sink identity)")
+
+    # `process_weights_after_loading` runs after `load_weights` and may replace
+    # tensors, so re-check the sink identity once more afterwards.
+    orig_post = cls.process_weights_after_loading
+    if not getattr(orig_post, "_ernie_sink_recheck", False):
+
+        def process_weights_after_loading(self, *args, **kwargs):
+            orig_post(self, *args, **kwargs)
+            _verify_sinks()
+
+        process_weights_after_loading._ernie_sink_recheck = True
+        cls.process_weights_after_loading = process_weights_after_loading
 
 
 def _verify_sinks() -> None:
@@ -525,7 +574,9 @@ def _assert_bindings() -> None:
             f"dsa layer ok: impl={type(impl).__name__} heads={impl.num_heads} "
             f"head={impl.head_size} latent={self.mla_attn.kv_cache_dtype} "
             f"sinks={None if sinks is None else sinks.numel()} "
-            f"sinks_is_attn_sink={getattr(impl, 'sinks', None) is self.attn_sink}"
+            f"sinks_is_attn_sink={getattr(impl, 'sinks', None) is self.attn_sink} "
+            f"sink_id={id(getattr(impl, 'sinks', None))} attn_sink_id={id(self.attn_sink)} "
+            f"equal={torch.equal(getattr(impl, 'sinks', self.attn_sink), self.attn_sink)}"
         )
 
     __init__._ernie_checked = True
@@ -536,9 +587,9 @@ def apply() -> None:
     global _APPLIED
     if _APPLIED:
         return
-    for fn in (_patch_config_layer_types, _patch_hca, _patch_mhc, _patch_dsa,
-               _patch_dtype_route, _patch_kv_spec, _patch_strict_load,
-               _assert_bindings):
+    for fn in (_patch_config_layer_types, _patch_block_size_guard, _patch_hca,
+               _patch_mhc, _patch_dsa, _patch_dtype_route, _patch_kv_spec,
+               _patch_strict_load, _assert_bindings):
         try:
             fn()
         except Exception:

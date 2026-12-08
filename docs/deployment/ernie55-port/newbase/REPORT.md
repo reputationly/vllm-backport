@@ -11,10 +11,10 @@
 | 里程碑 | 状态 | 证据 |
 |---|---|---|
 | M0-4 混合 KV（两条路线） | ✅ 通过 | `evidence/M0-4-spec-level.md`、`evidence/M0-4-runtime.md` |
-| M0-6 2 节点 mp 冒烟 | ✅ 通过 | `evidence/M0-6-mp2node.md` |
+| M0-6 2 节点 mp 冒烟 | ✅ 通过（**但当时 follower 的 sink 未生效，见 §4b**） | `evidence/M0-6-mp2node.md` |
 | M1 内核 sink（fork 分支） | ✅ 通过，69 测试 | fork 分支 `ernie55-dsa-sm80`，提交 `ce3bc9937f` |
-| M2 compat（DSA 绑定 + sink + 断言） | 🟡 返工后单节点通过，**PP2 待复核** | `evidence/M2-rework-sink-and-load.md` |
-| M2 严格加载 | 🟡 双向覆盖通过（11050/0/0），**int8 专家路径待 M4 实测** | `evidence/M2-rework-sink-and-load.md` |
+| M2 compat（DSA 绑定 + sink + 断言） | ✅ 通过（2 节点 TP4×PP2，sink 身份 + 载后二次校验） | `evidence/M2-closeout.md` |
+| M2 严格加载 | ✅ 通过（`experts_int8` 路径，uncovered=0/truncated=0/无白名单） | `evidence/M2-closeout.md` |
 | M3 参考实现与逐层对拍 | ⏳ 未开始（M2 关闭后开始） | — |
 | M4 全模型 4 节点 | ⏳ 未开始 | — |
 | M5 GPUStack 原生部署 | ⏳ 未开始 | — |
@@ -53,14 +53,17 @@
 5. **`api_server` 入口不处理 `--headless`**（两基座 `grep -c` 都是 0），mp 必须用 `vllm serve`；
    容器要 `--network host`。
 
-## 4b. M2 返工要点（2026-12-08）
+## 4b. M2 返工与关闭（2026-12-08）
 
-- **sink**：诊断显示 `id(impl)` 在构造与层结束完全一致、`impl.sinks is attn_sink` 成立，
-  说明没有"impl 被重建"；此前观测到的 `sinks=None` 来自更早一版 compat。**注入代码已删除**，
-  断言改为 identity。未复核项：2 节点 PP2。
-- **严格加载**：checkpoint→参数（张量数 + 逐层计数）与 参数→checkpoint（float 用 NaN 毒化、
-  int8 用 `weight_loader` 元素计数）双向；白名单限 HCA 的 `attn_sink` padding、`hc_*_scale`、
-  `ffn.gate.weight`；白名单参数载后恢复原值，不留 NaN。
+- **sink 的真正根因**：不是"impl 被重建"，而是 **follower 节点上跑的是未打补丁的 vLLM**
+  （`llm26` 的 `triton_mla_sparse_kernel.py`/`triton_mla_sparse.py` 哈希与上游 `0ba926a0` 逐字节相同）。
+  未打补丁的 impl 把 `sinks` 吞进 `**kwargs`、从不设置 `self.sinks`，PP1 的 sink 因此被静默丢弃。
+  断言 `impl.sinks is attn_sink` 抓到了它。**推论：M0-6 那次 2 节点的 PP1 sink 实际未生效，
+  该次证据只对"mp 能起来"有效，对数值不作数。**
+  注入代码已删除；`install_slice.sh` 改为安装后逐个校验 sha256（此前静默放过缺失文件）。
+- **严格加载**：只用 NaN 毒化（逐元素，TP 下有效），**无白名单**；唯一例外是 HCA `attn_sink`
+  的 kernel padding 尾（按层类型判断，尾部填 `-inf`）。`ffn.gate.weight`、`hc_*_scale`
+  实测均为完整写入（`truncated=0`）。专家完整性由 NaN 行块覆盖推导，CPU 负对照含"丢一个专家的 w3"。
 - **`enable_jit_warmup=false` 不能去掉**：util 0.85/0.80/0.70 三次都在载权重阶段 OOM
   （需额外 1 GiB），E8 前必须在 M4 拓扑上重测。
 - **路线选择**：M4/M5 用**路线 A**（`--kv-cache-dtype-skip-layers 7,14,21,28,35,42`），
