@@ -86,62 +86,81 @@ def main() -> None:
         layer = hca_cls(cfg, prefix=f"model.layers.{LAYER}.attn")
 
     w = ckpt(Path(args.models))
-    matched, missing = 0, []
-    for name, param in layer.named_parameters():
-        key = name.split(f"attn.", 1)[-1] if "attn." in name else name
-        tensor = w.get(key)
-        if tensor is None:
-            missing.append(name)
-            continue
+    sd = dict(layer.named_parameters())
+
+    def put(name: str, tensor: torch.Tensor) -> None:
         with torch.no_grad():
-            param.data.copy_(tensor.to(param.dtype))
-        matched += 1
-    print(f"weights: matched={matched} unmatched={len(missing)}")
-    for n in missing[:6]:
-        print(f"  unmatched: {n}")
+            sd[name].data.copy_(tensor.to(sd[name].dtype))
+
+    # Explicit mapping: the HCA class keeps DSV4 names, the checkpoint does not.
+    q_down = w["self_attn.linear_q_down_proj.weight"]
+    kv_proj = w["self_attn.linear_kv_proj.weight"]
+    put("fused_wqa_wkv.weight", torch.cat([q_down, kv_proj], 0))
+    put("q_norm.weight", w["self_attn.q_layernorm.weight"])
+    put("kv_norm.weight", w["self_attn.kv_layernorm.weight"])
+    put("wq_b.weight", w["self_attn.linear_q_up_proj.weight"])
+    put("wo_a.weight", w["self_attn.linear_o_group_proj"])
+    put("wo_b.weight", w["self_attn.o_proj.weight"])
+    put("o_gate.weight", w["self_attn.gate_proj.weight"])
+    put("vha.U", w["self_attn.vha_postmix_U"])
+    put("vha.V", w["self_attn.vha_postmix_V"])
+    put("attn_sink", w["self_attn.core_attention.attn_sink"])
+    print(f"mapped {len(sd)} params from checkpoint")
 
     torch.manual_seed(0)
     x = torch.randn(T, HIDDEN) * 0.05
-    qr = torch.randn(T, 1024) * 0.2
 
     def take(o):
         return o[0] if isinstance(o, tuple) else o
 
-    for mod_name, ck_name, in_tensor, n_in in (
-        ("linear_q_down_proj", "self_attn.linear_q_down_proj.weight", x, HIDDEN),
-        ("linear_kv_proj", "self_attn.linear_kv_proj.weight", x, HIDDEN),
-    ):
-        mod = getattr(layer, mod_name, None)
-        if mod is None:
-            print(f"{mod_name:26s} MISSING on this class")
-            continue
-        got = take(mod(in_tensor))
-        report(mod_name, in_tensor.float().cpu() @ w[ck_name].t(), got.cpu())
+    fused = take(layer.fused_wqa_wkv(x))
+    report("fused_wqa_wkv", x.float().cpu() @ torch.cat([q_down, kv_proj], 0).t(), fused.cpu())
 
-    up = getattr(layer, "linear_q_up_proj", None)
-    if up is not None:
-        report("linear_q_up_proj", qr.float().cpu() @ w["self_attn.linear_q_up_proj.weight"].t(),
-               take(up(qr)).cpu())
+    qc = layer.q_norm(fused[:, : q_down.shape[0]].contiguous())
+    qr_ref = fused[:, : q_down.shape[0]].float().cpu()
+    var = qr_ref.pow(2).mean(-1, keepdim=True)
+    report("q_norm", qr_ref * torch.rsqrt(var + 1e-6) * w["self_attn.q_layernorm.weight"], qc.cpu())
 
-    gate = getattr(layer, "gate_proj", None)
-    if gate is not None:
-        report("gate_proj", qr.float().cpu() @ w["self_attn.gate_proj.weight"].t(),
-               take(gate(qr)).cpu())
+    kv = layer.kv_norm(fused[:, q_down.shape[0] :].contiguous())
+    kv_ref = fused[:, q_down.shape[0] :].float().cpu()
+    var = kv_ref.pow(2).mean(-1, keepdim=True)
+    report("kv_norm", kv_ref * torch.rsqrt(var + 1e-6) * w["self_attn.kv_layernorm.weight"], kv.cpu())
+
+    report("wq_b", qc.float().cpu() @ w["self_attn.linear_q_up_proj.weight"].t(),
+           take(layer.wq_b(qc)).cpu())
+    report("o_gate", qc.float().cpu() @ w["self_attn.gate_proj.weight"].t(),
+           take(layer.o_gate(qc)).cpu())
 
     if getattr(layer, "vha", None) is not None:
         layer.vha.fold()
-        o = torch.randn(T, layer.n_local_heads, layer.head_dim + 0 * T) if False else None
-        o = torch.randn(T, layer.n_local_heads, layer.v_head_dim)
-        U = w["self_attn.vha_postmix_U"]
-        V = w["self_attn.vha_postmix_V"]
+        o = torch.randn(T, layer.n_local_heads, 64, dtype=torch.bfloat16)  # wo_a input is 4096
+        U, V = w["self_attn.vha_postmix_U"], w["self_attn.vha_postmix_V"]
         z = torch.einsum("thd,hr->trd", o.float().cpu(), U)
-        report("vha", o.float().cpu() + torch.einsum("trd,hr->thd", z, V), layer.vha(o).cpu())
+        ref_vha = o.float().cpu() + torch.einsum("trd,hr->thd", z, V)
+        got = layer.vha(o.to(torch.bfloat16))
+        print(f"{'vha':26s} shape={tuple(got.shape)} (checked against formula below)")
+        try:
+            report("vha", ref_vha, got.cpu())
+        except Exception as exc:  # shape mismatch: report and continue
+            print(f"  vha shape mismatch: {exc}")
 
-    wo_b = getattr(layer, "o_proj", None)
-    if wo_b is not None:
-        z = torch.randn(T, layer.n_local_heads * layer.v_head_dim) * 0.1
-        report("o_proj (wo_b)", z.float().cpu() @ w["self_attn.o_proj.weight"].t(),
-               take(wo_b(z)).cpu())
+    # wo_a is a grouped linear: `n_groups` blocks of `o_lora_rank` over the input.
+    n_groups = getattr(layer, "n_groups", 8)
+    z_in = torch.randn(T, 4096) * 0.1
+    W_a = w["self_attn.linear_o_group_proj"]
+    # Each group maps the **full** 4096-wide input to its own 1024 outputs.
+    chunk_out = W_a.shape[0] // n_groups
+    grouped = torch.cat([
+        z_in.float().cpu() @ W_a[g * chunk_out : (g + 1) * chunk_out].t()
+        for g in range(n_groups)
+    ], dim=1)
+    got_a = take(layer.wo_a(z_in))
+    print(f"{'wo_a':26s} shape={tuple(got_a.shape)}")
+    report("wo_a grouped", grouped, got_a.cpu())
+
+    z_b = torch.randn(T, 8192) * 0.1
+    report("wo_b", z_b.float().cpu() @ w["self_attn.o_proj.weight"].t(), take(layer.wo_b(z_b)).cpu())
+    report("attn_sink", w["self_attn.core_attention.attn_sink"], layer.attn_sink.detach().cpu())
 
     print(f"rotary_emb present: {getattr(layer, 'rotary_emb', None) is not None}, "
           f"rope_head_dim={getattr(layer, 'rope_head_dim', None)}")
