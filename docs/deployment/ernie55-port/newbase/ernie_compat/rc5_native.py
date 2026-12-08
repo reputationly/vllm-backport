@@ -496,6 +496,50 @@ def _patch_strict_load() -> None:
         cls.process_weights_after_loading = process_weights_after_loading
 
 
+def _install_dump_hook(layer) -> None:
+    """M3: dump this layer's inputs/outputs once, for the torch reference."""
+    import pathlib
+
+    if getattr(layer, "_ernie_dumped", False):
+        return
+    layer._ernie_dumped = True
+    outdir = pathlib.Path(os.getenv("ERNIE_DUMP_DIR", "/tmp/dump7"))
+    outdir.mkdir(parents=True, exist_ok=True)
+
+    def hook(module, args, kwargs, output):
+        if (outdir / "done").exists():
+            return output
+        # The plugin's forward takes (positions, hidden_states, ...) positionally,
+        # so accept both call styles; warmup runs with tiny token counts are skipped.
+        hidden_states = kwargs.get("hidden_states", args[1] if len(args) > 1 else None)
+        positions = kwargs.get("positions", args[0] if args else None)
+        if hidden_states is None or positions is None:
+            return output
+        if not torch.is_tensor(hidden_states) or hidden_states.shape[0] < 8:
+            return output
+        torch.save(
+            {
+                "hidden_states": hidden_states.detach().float().cpu(),
+                "positions": positions.detach().cpu(),
+                "out": output.detach().float().cpu(),
+                "attn_sink": module.attn_sink.detach().float().cpu(),
+                "topk": (
+                    module.indexer.topk_indices_buffer.detach().cpu()
+                    if getattr(module, "indexer", None) is not None
+                    and getattr(module.indexer, "topk_indices_buffer", None) is not None
+                    else None
+                ),
+            },
+            outdir / "layer7.pt",
+        )
+        (outdir / "done").write_text("1")
+        _log(f"dumped layer7 to {outdir}")
+        return output
+
+    layer.register_forward_hook(hook, with_kwargs=True)
+    _log("dump hook installed on DSA layer")
+
+
 def _verify_sinks() -> None:
     """After loading: the impl must hold the loaded `attn_sink`, fp32, finite."""
     for layer in _DSA_LAYERS:
@@ -551,6 +595,8 @@ def _assert_bindings() -> None:
             (getattr(impl, "sinks", None) is self.attn_sink, "sinks is attn_sink"),
         ]
         _DSA_LAYERS.append(self)
+        if os.getenv("ERNIE_DUMP_LAYER7") == "1":
+            _install_dump_hook(self)
         bad = [name for ok, name in checks if not ok]
         if bad:
             sinks = getattr(impl, "sinks", None)
