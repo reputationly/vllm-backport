@@ -31,3 +31,18 @@ indexer: "DeepGEMM is not supported on this platform; using the Triton MQA logit
   （`get_kv_cache_spec` → `get_kv_cache_config`）都能起来，indexer 自动走 Triton MQA logits 回退。
 - 当前阻塞在 **HCA 前向的 kernel 签名差异**（`_hc_prenorm_gemm_outputs(..., use_tilelang_fallback=)`），
   属 newbase-port-design 的 D 组适配项，需要按该文档逐项跟进。
+
+
+## 迭代 5–7（同日）
+
+| 迭代 | 现象 | 处置 |
+|---|---|---|
+| 5 | `TypeError: _hc_prenorm_gemm_outputs() got an unexpected keyword argument 'use_tilelang_fallback'` | compat 加 `_patch_mhc`：包一层吞掉该 kwarg（新基座 kernel 自己按 `is_deep_gemm_supported()` 选回退）。**之后模型构建 + 权重加载全部成功**，进入 `JIT kernel warmup (43 compile keys)` |
+| 6 | warmup 中 `AssertionError: x.shape[1] == hc_mult * hidden_size`（`tilelang_kernels.py:1288`，经 `jit_warmup_tilelang_helper.py:155`） | 试 `--kernel-config '{"enable_jit_warmup": false}'`，无效：这条路径是 tilelang JIT 的**首次调用**装饰器，不是可选的 warmup 阶段 |
+| 7 | 同上 | **当前阻塞**。根因：fork 的 tilelang warmup 助手用 `model_config.hidden_size`（4096）造 dummy 输入，而 ERNIE 的 mHC 需要 `hc_mult × hidden_size`（16384）。属 fork 侧 warmup 助手不认识 hc_mult，需按 newbase-port 设计修 warmup 输入或跳过该 kernel |
+
+## 状态
+
+- DSA 侧接缝：✅ 全部生效（绑定、sink、KV spec、indexer Triton 回退）
+- HCA 侧：✅ 构建与权重加载通过；❌ 卡在 mHC tilelang warmup 的 dummy 形状
+- 下一步（M2 收尾）：修 warmup 输入形状（fork 侧，或 compat 里 patch `jit_warmup_tilelang_helper` 跳过 mHC prenorm 的 warmup）

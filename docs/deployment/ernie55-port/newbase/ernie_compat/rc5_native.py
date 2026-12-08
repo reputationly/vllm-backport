@@ -125,6 +125,34 @@ def _patch_hca() -> None:
 
 
 # --------------------------------------------------------------------------- #
+# 1b. mHC kernel signature drift
+# --------------------------------------------------------------------------- #
+def _patch_mhc() -> None:
+    """The new base dropped `use_tilelang_fallback` from the prenorm GEMM.
+
+    The plugin passes it explicitly (`vllm_ernie/models/ernie5_5/mhc.py`), so
+    accept-and-drop it. The new kernel picks its own fallback via
+    `is_deep_gemm_supported()`, which is False on SM80.
+    """
+    import vllm.model_executor.kernels.mhc.tilelang as K
+
+    orig = K._hc_prenorm_gemm_outputs
+
+    def wrapper(*args, use_tilelang_fallback=None, **kwargs):
+        return orig(*args, **kwargs)
+
+    K._hc_prenorm_gemm_outputs = wrapper
+    try:
+        import vllm_ernie.models.ernie5_5.mhc as PM
+
+        if hasattr(PM, "_hc_prenorm_gemm_outputs"):
+            PM._hc_prenorm_gemm_outputs = wrapper
+    except Exception:  # noqa: BLE001 - plugin layout differences
+        pass
+    _log("mhc -> _hc_prenorm_gemm_outputs(use_tilelang_fallback=) shim")
+
+
+# --------------------------------------------------------------------------- #
 # 2. DSA: native class + sink-capable Triton sparse backend
 # --------------------------------------------------------------------------- #
 def _patch_dsa() -> None:
@@ -241,8 +269,8 @@ def apply() -> None:
     global _APPLIED
     if _APPLIED:
         return
-    for fn in (_patch_config_layer_types, _patch_hca, _patch_dsa, _patch_kv_spec,
-               _assert_bindings):
+    for fn in (_patch_config_layer_types, _patch_hca, _patch_mhc, _patch_dsa,
+               _patch_kv_spec, _assert_bindings):
         try:
             fn()
         except Exception:

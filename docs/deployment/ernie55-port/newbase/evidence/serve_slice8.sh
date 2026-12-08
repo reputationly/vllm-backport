@@ -9,6 +9,7 @@ setsid nohup env VLLM_USE_BREAKABLE_CUDAGRAPH=0 VLLM_HOST_IP=10.0.0.229 \
   --distributed-executor-backend mp \
   --max-model-len 4096 --block-size 256 \
   --kv-cache-dtype fp8 --kv-cache-dtype-skip-layers 7 \
+  --kernel-config '{"enable_jit_warmup": false}' \
   --gpu-memory-utilization 0.85 \
   --port 19800 > "$LOG" 2>&1 &
 for _ in $(seq 1 90); do
