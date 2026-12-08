@@ -17,6 +17,7 @@
 | M2 严格加载 | ✅ 通过（`experts_int8` 路径，uncovered=0/truncated=0/无白名单） | `evidence/M2-closeout.md` |
 | M3 参考实现与逐层对拍 | ✅ 完成（含 N1–N5 全部有数据） | `evidence/M3-a-kernel.md`、`M3-a2-modules.md`、`M3-b-indexer.md`、`M3-c-mhc.md`、`M3-d-hca.md`、`M3-e-controls-final.md` |
 | M4 全模型 TP4×PP5（20 卡、64K、experts_int8） | ✅ 启动成功（KV 435,852 tokens，chat 200） | `evidence/M4-a-full-model.md` |
+| M4-b E8 性能 + 1M KV 推算 | 🟡 新基座 E8 已测（c=1 2K TTFT 1.19s / 32K 5.74s，TPOT 28.9ms）；**与老镜像的 A/B 未做**；1M 结论：容量差 2.3–2.4×，需 ~46–48 卡 | `evidence/M4-b-e8.md` |
 | M5 GPUStack 原生部署 | ⏳ 未开始 | — |
 
 ## 2. 关键数字
