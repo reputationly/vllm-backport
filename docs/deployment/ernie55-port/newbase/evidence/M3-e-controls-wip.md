@@ -46,3 +46,24 @@ vha_off    n=30  sum(logprob) = -456.0473     ← Δ = 14.07（约 3.2%）
 
 用修正版跑 baseline + 5 个控制，产出 N1–N5 表（每项 Δsum、Δmax|logprob|、top-1 是否变）；
 其中任何一项不变化都要单独排查"该特性是否真的在路径里"。
+
+## harness 第三次修正（2026-12-08 晚）
+
+前两版失败原因归纳：
+
+| 现象 | 真因 |
+|---|---|
+| `NO_START`（grep 不到 startup） | 日志写在**容器内**，而 wait 循环在**宿主** grep（改过来之后又遇到下一条） |
+| `NO_START`（引擎确实没起来） | 去掉 `--enforce-eager` 后 CUDA graph 捕获把 init 拖到 **569 s**，超过等待窗口，随后 worker 死亡 |
+| `dsa_skip` 与 baseline 逐位相同 | 旧引擎仍占端口，curl 打到旧实例（假阴性） |
+| `sink_off` 返回空 | 上轮引擎未释放显存，新引擎 OOM |
+
+最终方案 `evidence/controls_run.sh`：
+
+1. **每个控制重建容器**（彻底消除残留引擎/显存/端口问题）；
+2. 独立端口；
+3. 就绪判定改用 **`/health` 返回 200**（不解析日志）；
+4. 非 baseline 必须在该容器日志里看到 `fault injected: <name>`；
+5. 保留 `--enforce-eager`（startup ~200 s，无图捕获的显存风险）。
+
+每个控制约 4–5 分钟，6 个约 30 分钟。
