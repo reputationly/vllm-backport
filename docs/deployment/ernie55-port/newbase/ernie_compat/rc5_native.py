@@ -128,28 +128,44 @@ def _patch_hca() -> None:
 # 1b. mHC kernel signature drift
 # --------------------------------------------------------------------------- #
 def _patch_mhc() -> None:
-    """The new base dropped `use_tilelang_fallback` from the prenorm GEMM.
+    """Use the fork's mHC entry points instead of the plugin's stale copies.
 
-    The plugin passes it explicitly (`vllm_ernie/models/ernie5_5/mhc.py`), so
-    accept-and-drop it. The new kernel picks its own fallback via
-    `is_deep_gemm_supported()`, which is False on SM80.
+    The plugin ships pre-20261202 copies of `mhc_pre_tilelang` /
+    `mhc_pre_broadcast_tilelang` / `mhc_fused_post_pre_tilelang`. They differ in
+    two ways that matter on this base:
+
+    * they pass `use_tilelang_fallback=` to `_hc_prenorm_gemm_outputs`, which the
+      new kernel no longer accepts;
+    * the broadcast variant forwards `hc_mult` instead of `hc_mult=1` (the
+      broadcast GEMM has K = hidden_size, a single stream), which trips
+      `assert x.shape[1] == hc_mult * hidden_size`.
+
+    The fork's versions have identical signatures, so rebinding is enough.
     """
     import vllm.model_executor.kernels.mhc.tilelang as K
 
-    orig = K._hc_prenorm_gemm_outputs
+    names = ("mhc_pre_tilelang", "mhc_pre_broadcast_tilelang", "mhc_fused_post_pre_tilelang")
+    modules = []
+    import vllm_ernie.models.ernie5_5.mhc as PM
 
-    def wrapper(*args, use_tilelang_fallback=None, **kwargs):
-        return orig(*args, **kwargs)
+    modules.append(PM)
+    for mod_name in ("vllm_ernie.models.ernie5_5.nvidia.model",
+                     "vllm_ernie.models.ernie5_5.nvidia.dspark"):
+        try:
+            modules.append(__import__(mod_name, fromlist=["_"]))
+        except Exception:  # noqa: BLE001 - optional module
+            continue
 
-    K._hc_prenorm_gemm_outputs = wrapper
-    try:
-        import vllm_ernie.models.ernie5_5.mhc as PM
-
-        if hasattr(PM, "_hc_prenorm_gemm_outputs"):
-            PM._hc_prenorm_gemm_outputs = wrapper
-    except Exception:  # noqa: BLE001 - plugin layout differences
-        pass
-    _log("mhc -> _hc_prenorm_gemm_outputs(use_tilelang_fallback=) shim")
+    rebound = 0
+    for name in names:
+        fork_fn = getattr(K, name, None)
+        if fork_fn is None:
+            continue
+        for mod in modules:
+            if hasattr(mod, name):
+                setattr(mod, name, fork_fn)
+                rebound += 1
+    _log(f"mhc -> rebound {rebound} entry points to the fork implementations")
 
 
 # --------------------------------------------------------------------------- #
@@ -207,12 +223,23 @@ def _patch_dsa() -> None:
 def _patch_kv_spec() -> None:
     import vllm_ernie.models.ernie5_5.nvidia.attention as A
 
+    _logged: set[str] = set()
+
     def _wrap(cls):
         base = cls.get_kv_cache_config
 
         def get_kv_cache_config(self, vllm_config):
             cfg = base(self, vllm_config)
-            return dataclasses.replace(cfg, spec=A._dsa_page_spec(cfg.spec, vllm_config))
+            spec = A._dsa_page_spec(cfg.spec, vllm_config)
+            key = type(self).__name__
+            if key not in _logged:
+                _logged.add(key)
+                _log(
+                    f"kv spec {key}: block={spec.block_size} "
+                    f"page={spec.page_size_bytes} "
+                    f"align={spec.block_stride_alignment} dtype={spec.dtype}"
+                )
+            return dataclasses.replace(cfg, spec=spec)
 
         cls.get_kv_cache_config = get_kv_cache_config
         return cls
