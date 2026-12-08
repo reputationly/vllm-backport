@@ -178,6 +178,18 @@ class Ernie5_5TritonMLASparseBackend(TritonMLASparseBackend):
             head=576 v=512 local_heads=16 sinks=16 latent_dtype=bfloat16 indexer=FP8 topk=2048 window=128 width=2176
 ```
 
+**已在真机验证的三条新基座事实（2026-12-08，见 `ernie55-port/newbase/evidence/`）**
+
+1. **per-layer KV hook 已改名**：`get_kv_cache_spec()` 在新基座不存在，改为
+   `get_kv_cache_config() -> KVCacheLayerConfig`（frozen）。插件的两处覆盖（`Ernie5_5MLAAttention`、
+   `Ernie5_5IndexerCache`）在新基座上是死代码，`_dsa_page_spec` 必须由 compat 重挂。
+2. **`MLAAttention.__init__` 会重建 impl**，重建出来的实例拿不到 `sinks` →
+   `impl.sinks is None`，**ERNIE 的 attention sink 会静默失效**。compat 必须在层构造末尾
+   重新注入 `impl.sinks = self.attn_sink` 并把"sinks 非空"作为断言。
+3. **mHC 入口直接用 fork 的实现**：插件自带的是 20261202 之前的副本，多传
+   `use_tilelang_fallback`，且 broadcast 变体把 `hc_mult` 传成 4（fork 传 `hc_mult=1`），
+   触发 `assert x.shape[1] == hc_mult * hidden_size`。
+
 **两条路线与 KV 规划的交互（M0-4 的核心）**
 
 `--kv-cache-dtype-skip-layers` 会触发 `platforms/interface.py:821-825` 的 **Phase 3**
@@ -271,7 +283,7 @@ DSA 的 page 仍然只由插件的 `_dsa_page_spec`（block 64 + `block_stride_a
 | M0-1 | `ls <ckpt>/*.py`；`config.json` 里的 `hybrid_mla_*`、`index_*`、`sliding_window`、`compress_ratios`、`rope_scaling` | 记录原文；如果 checkpoint 自带官方 modeling 代码，§7 的参考实现**以它为准**，插件代码作为第二参照 | 报告 |
 | M0-2 | 插件 `Ernie5_5DSAAttention.__init__` 是否运行时按模块属性读 `Ernie5_5FlashMLASparseBackend` 和 `_check_sink_backend` | **已核实：是**（`attention.py:869` 在 `__init__` 内用模块全局；`:842` 调模块函数 `_check_sink_backend`）。compat 直接替换模块属性即可，不需要包装 `__init__` | — |
 | M0-3 | 新基座 `MLAAttention(..., sinks=...)` 是不是走 `extra_impl_args` 到达 impl | 是（`mla_attention.py` 491/637 行附近） | 报告 |
-| M0-4 | 切片模型（§7.2：前 8 层，含 DSA 第 7 层，真实权重，TP4 单节点）**两条路线都测**：① skip-layers；② 包 `Ernie5_5MLAAttention.__init__`。每次记录下面 5 条 | ①②任一路线满足全部 5 条即可进入 M1 | **停**，报告日志与两条路线的差异 |
+| M0-4 | ✅ **已通过**（`evidence/M0-4-runtime.md`）：8 层切片单节点 TP4 起服务，HCA fp8_ds_mla 与 DSA bf16 共存，KV 37,308 tokens；2 节点 TP4×PP2（`evidence/M0-6-mp2node.md`）KV 162,629。以下为原始要求：切片模型（§7.2：前 8 层，含 DSA 第 7 层，真实权重，TP4 单节点）**两条路线都测**：① skip-layers；② 包 `Ernie5_5MLAAttention.__init__`。每次记录下面 5 条 | ①②任一路线满足全部 5 条即可进入 M1 | **停**，报告日志与两条路线的差异 |
 | M0-5 | `git diff 0ba926a0 <镜像内 vllm>`，只看 §4 列出的文件 | 一致 | 报告 |
 
 **M0-4 的五条断言**（每次启动都要打印并存证，缺一条视为未通过）：

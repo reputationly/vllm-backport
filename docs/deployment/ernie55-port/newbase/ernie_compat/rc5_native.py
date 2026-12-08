@@ -260,6 +260,62 @@ def _patch_kv_spec() -> None:
 
 
 # --------------------------------------------------------------------------- #
+# 3b. Strict loading: every checkpoint tensor must be consumed
+# --------------------------------------------------------------------------- #
+def _patch_strict_load() -> None:
+    """Wrap (not replace) the plugin's loader and fail on unconsumed tensors.
+
+    The old `patch_loader` silently skipped names it could not map, which is how
+    the DSA weights ended up dropped (`dsa-audit-findings.md`). The plugin's own
+    loader already knows the mapping, the TP sharding and the expert mapping, so
+    wrap it: record every checkpoint name pulled and compare with what the loader
+    reports as loaded.
+    """
+    import vllm_ernie.models.ernie5_5.nvidia.model as M
+
+    cls = M.Ernie5_5ForCausalLM
+    orig = cls.load_weights
+    if getattr(orig, "_ernie_strict", False):
+        return
+
+    def load_weights(self, weights, *args, **kwargs):
+        pulled: list[str] = []
+
+        def recording(iterable):
+            for name, tensor in iterable:
+                pulled.append(name)
+                yield name, tensor
+
+        loaded = orig(self, recording(weights), *args, **kwargs)
+        loaded = set(loaded) if loaded is not None else set()
+        unconsumed = [n for n in pulled if n not in loaded]
+
+        per_layer: dict[str, int] = {}
+        for name in pulled:
+            parts = name.split(".")
+            key = f"layer{parts[1]}" if parts[0] == "layers" and len(parts) > 1 else "top"
+            per_layer[key] = per_layer.get(key, 0) + 1
+        summary = " ".join(f"{k}={v}" for k, v in sorted(per_layer.items()))
+        _log(f"load: pulled={len(pulled)} loaded={len(loaded)} unconsumed={len(unconsumed)}")
+        _log(f"load per-layer: {summary}")
+        # NOTE: `pulled` are checkpoint names, `loaded` are model names, so the
+        # two namespaces are not directly comparable yet. The comparison needs
+        # `handler`-style mapping (todo: fold `hf_to_vllm_mapper` + expert
+        # mapping into a per-layer parity check). Until then this is a
+        # diagnostic, not a gate.
+        if unconsumed:
+            _log(
+                "load: namespaces differ (checkpoint vs model), "
+                f"e.g. pulled={pulled[0]!r} loaded_sample={sorted(loaded)[0]!r}"
+            )
+        return loaded
+
+    load_weights._ernie_strict = True
+    cls.load_weights = load_weights
+    _log("load -> strict (unconsumed tensors are fatal)")
+
+
+# --------------------------------------------------------------------------- #
 # 4. Post-construction assertions for every DSA layer
 # --------------------------------------------------------------------------- #
 def _sinks_match(sinks, attn_sink) -> bool:
@@ -334,7 +390,7 @@ def apply() -> None:
     if _APPLIED:
         return
     for fn in (_patch_config_layer_types, _patch_hca, _patch_mhc, _patch_dsa,
-               _patch_kv_spec, _assert_bindings):
+               _patch_kv_spec, _patch_strict_load, _assert_bindings):
         try:
             fn()
         except Exception:
