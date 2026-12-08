@@ -542,6 +542,92 @@ def _install_stage_dump(module, name: str, outdir) -> None:
     module.register_forward_hook(hook, with_kwargs=True)
 
 
+def _install_indexer_dump(layer, outdir) -> None:
+    """Record the indexer's internal tensors so the fp32 reference can be bisected.
+
+    Only observes: every hook forwards the original call unchanged. The long-context
+    comparison showed weak correlation (~0.52 Jaccard) with an fp32 recompute, so the
+    next step is finding *which* tensor diverges (q, k, weights, rope, hadamard or the
+    FP8 quantiser) rather than guessing.
+    """
+    import pathlib  # noqa: F401  (annotation only)
+
+    import vllm_ernie.models.ernie5_5.nvidia.attention as A
+
+    indexer = getattr(layer, "indexer", None)
+    if indexer is None:
+        return
+    record: dict[str, torch.Tensor] = {}
+    path = outdir / "indexer_stages.pt"
+    min_tokens = int(os.getenv("ERNIE_DUMP_MIN_TOKENS", "8"))
+
+    def save(name, value) -> None:
+        if not torch.is_tensor(value):
+            return
+        if value.shape[0] < min_tokens:
+            return
+        record[name] = value.detach().float().cpu()
+        torch.save(record, path)
+
+    def wrap_module(module, name) -> None:
+        if module is None:
+            return
+        orig = module.forward
+
+        def forward(*a, **kw):
+            out = orig(*a, **kw)
+            tensor = out[0] if isinstance(out, tuple) else out
+            save(name, tensor)
+            return out
+
+        module.forward = forward
+
+    wrap_module(getattr(indexer, "wq_b", None), "wq_b_out")
+    wrap_module(getattr(indexer, "wk_weights_proj", None), "wk_weights_out")
+    wrap_module(getattr(indexer, "k_norm", None), "k_norm_out")
+
+    rope = getattr(indexer, "rotary_emb", None)
+    if rope is not None:
+        orig_rope = rope.forward
+
+        def rope_forward(positions, q_pe, k_pe):
+            # vLLM's rope mutates its inputs in place, so the "before" snapshot must
+            # be taken *before* the call — saving after made rope_q_in equal to the
+            # output and produced a bogus ~0.5 cosine against every formula.
+            save("rope_q_in", q_pe)
+            save("rope_k_in", k_pe)
+            q_out, k_out = orig_rope(positions, q_pe, k_pe)
+            save("rope_q_out", q_out)
+            save("rope_k_out", k_out)
+            save("rope_positions", positions)
+            return q_out, k_out
+
+        rope.forward = rope_forward
+
+    orig_had = A.hadamard_rows
+
+    def hadamard_rec(x):
+        out = orig_had(x)
+        # Called twice per forward: q first (3-D) then k (2-D)
+        save("hadamard_in_3d" if x.dim() == 3 else "hadamard_in_2d", x)
+        save("hadamard_out_3d" if x.dim() == 3 else "hadamard_out_2d", out)
+        return out
+
+    A.hadamard_rows = hadamard_rec
+
+    orig_quant = A.per_token_group_quant_fp8
+
+    def quant_rec(x, *a, **kw):
+        out = orig_quant(x, *a, **kw)
+        vals, scales = out[0], out[1]
+        save("fp8_vals", vals)
+        save("fp8_scales", scales)
+        return out
+
+    A.per_token_group_quant_fp8 = quant_rec
+    _log("indexer internals recorder installed")
+
+
 def _install_dump_hook(layer) -> None:
     """M3: dump this layer's inputs/outputs once, for the torch reference."""
     import pathlib
@@ -634,6 +720,9 @@ def _install_dump_hook(layer) -> None:
         return out
 
     impl._forward_bf16_kv = recording_kernel
+
+    if os.getenv("ERNIE_DUMP_INDEXER") == "1":
+        _install_indexer_dump(layer, outdir)
 
     # Per-submodule I/O: lets the fp32 reference bisect the module instead of
     # only comparing the final output. Only recorded for a real prefill, where

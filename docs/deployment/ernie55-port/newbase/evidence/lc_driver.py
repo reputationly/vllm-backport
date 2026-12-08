@@ -72,7 +72,7 @@ def main() -> None:
 
     env = f"ERNIE_FAULT={fault} " if fault else ""
     cmd = (
-        f"{env}ERNIE_DUMP_LAYER7=1 ERNIE_DUMP_DIR={OUTDIR} "
+        f"{env}ERNIE_DUMP_LAYER7=1 ERNIE_DUMP_INDEXER=1 ERNIE_DUMP_DIR={OUTDIR} "
         f"ERNIE_DUMP_MIN_TOKENS={MIN_TOKENS} ERNIE_DUMP_OVERWRITE=1 "
         f"vllm serve /root/Models/ERNIE-5.5-Slice8 "
         f"--served-model-name slice8 --trust-remote-code --dtype bfloat16 "

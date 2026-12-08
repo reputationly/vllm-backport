@@ -42,16 +42,23 @@ def rms_norm(x: torch.Tensor, w: torch.Tensor, eps: float = 1e-6) -> torch.Tenso
     return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + eps) * w
 
 
-def neox_rope(t: torch.Tensor, positions: torch.Tensor, theta: float = 8e6) -> torch.Tensor:
+def split_rope(t: torch.Tensor, positions: torch.Tensor, theta: float = 8e6) -> torch.Tensor:
+    """Half-split pairing with plain theta.
+
+    Verified against the module's own recording: cos = 1.0 (the indexer calls
+    `get_rope(..., is_neox_style=True)` but the transform it applies is the
+    half-split one, unlike the main attention path which is interleaved).
+    """
     dim = t.shape[-1]
     inv = 1.0 / (theta ** (torch.arange(0, dim, 2, dtype=torch.float32, device=t.device) / dim))
     ang = positions.float()[:, None] * inv[None, :]
     cos, sin = ang.cos(), ang.sin()
-    x1, x2 = t[..., 0::2], t[..., 1::2]
-    out = torch.empty_like(t)
-    out[..., 0::2] = x1 * cos[:, None, :] - x2 * sin[:, None, :]
-    out[..., 1::2] = x2 * cos[:, None, :] + x1 * sin[:, None, :]
-    return out
+    h = dim // 2
+    x1, x2 = t[..., :h], t[..., h:]
+    return torch.cat(
+        [x1 * cos[:, None, :] - x2 * sin[:, None, :],
+         x2 * cos[:, None, :] + x1 * sin[:, None, :]], dim=-1
+    )
 
 
 def main() -> None:
@@ -101,8 +108,8 @@ def main() -> None:
     var = k_raw.var(-1, unbiased=False, keepdim=True)
     k = (k_raw - mu) / torch.sqrt(var + 1e-6) * kn + kb
 
-    q = torch.cat([neox_rope(q[..., :ROPE_DIM], positions), q[..., ROPE_DIM:]], -1)
-    k = torch.cat([neox_rope(k[:, None, :ROPE_DIM], positions)[:, 0], k[:, ROPE_DIM:]], -1)
+    q = torch.cat([split_rope(q[..., :ROPE_DIM], positions), q[..., ROPE_DIM:]], -1)
+    k = torch.cat([split_rope(k[:, None, :ROPE_DIM], positions)[:, 0], k[:, ROPE_DIM:]], -1)
 
     if args.quantized:
         # Mirror the deployed path: Hadamard on both sides (orthonormal, so the
@@ -150,6 +157,23 @@ def main() -> None:
         union = torch.unique(torch.cat([ref_top, got.to(ref_top.device)])).numel()
         jaccards.append(inter / max(union, 1))
         checked += 1
+    # Diagnose the disagreements: if they sit just past the cut-off, the two
+    # selections are equivalent up to boundary noise rather than systematically
+    # different.
+    t_diag = T - 1
+    hi = t_diag - WINDOW + 1 if args.candidate_mode == "window" else t_diag
+    order = torch.argsort(logits[t_diag, :hi], descending=True)
+    rank_of = torch.empty(hi, dtype=torch.long, device=order.device)
+    rank_of[order] = torch.arange(hi, device=order.device)
+    got = raw[t_diag][raw[t_diag] >= 0]
+    got = got[got < hi].to(order.device)
+    ref_top = order[:TOPK]
+    only_got = torch.tensor(sorted(set(got.tolist()) - set(ref_top.tolist())), device=order.device)
+    if only_got.numel():
+        ranks = rank_of[only_got].float()
+        print(f"disagreement ranks (vLLM-only picks): n={only_got.numel()} "
+              f"mean_rank={ranks.mean():.0f} p90={ranks.quantile(0.9):.0f} max={ranks.max():.0f} "
+              f"(cut-off={TOPK})")
     j = torch.tensor(jaccards, dtype=torch.float32)
     print(f"tokens compared={checked} (candidates>{TOPK})  "
           f"Jaccard mean={j.mean().item():.4f} min={j.min().item():.4f} p10={j.quantile(0.1).item():.4f}")
