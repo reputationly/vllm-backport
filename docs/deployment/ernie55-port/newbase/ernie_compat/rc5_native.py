@@ -537,7 +537,44 @@ def _install_dump_hook(layer) -> None:
         return output
 
     layer.register_forward_hook(hook, with_kwargs=True)
-    _log("dump hook installed on DSA layer")
+
+    # Kernel-level dump: isolates the sparse-MLA math (incl. sink) from the
+    # module plumbing, and lets the reference reuse the exact top-k selection.
+    impl = layer.mla_attn.impl
+    orig_kernel = impl._forward_bf16_kv
+
+    def recording_kernel(q, kv_rows, topk_indices_global, attn_metadata):
+        out = orig_kernel(q, kv_rows, topk_indices_global, attn_metadata)
+        kernel_path = outdir / "kernel.pt"
+        # A device->host copy is illegal while a CUDA graph is being captured and
+        # `kv_rows` is a strided cache view, so only record a real eager call.
+        if torch.cuda.is_current_stream_capturing():
+            return out
+        if kernel_path.exists() or q.shape[0] < 16:
+            return out
+        try:
+            payload = {
+                    "q": q.detach().float().cpu(),
+                    # Keep bf16 on the way out: casting the whole cache to fp32
+                    # on the device costs ~17 GiB and OOMs a 40G card.
+                    "kv_rows": kv_rows.detach().cpu(),
+                    "topk": topk_indices_global.detach().cpu(),
+                    "sinks": (
+                        None
+                        if getattr(impl, "sinks", None) is None
+                        else impl.sinks.detach().float().cpu()
+                    ),
+                    "out": out.detach().float().cpu(),
+                    "scale": float(impl.softmax_scale),
+            }
+            torch.save(payload, kernel_path)
+            _log(f"dumped sparse-MLA kernel tensors to {kernel_path}")
+        except Exception as exc:  # noqa: BLE001 - never break serving for a dump
+            _log(f"kernel dump skipped: {type(exc).__name__}: {exc}")
+        return out
+
+    impl._forward_bf16_kv = recording_kernel
+    _log("dump hook installed on DSA layer (module + kernel)")
 
 
 def _verify_sinks() -> None:
