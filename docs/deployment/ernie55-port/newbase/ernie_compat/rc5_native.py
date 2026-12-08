@@ -688,11 +688,19 @@ def _patch_faults() -> None:
         module = layer.o_gate
 
         out_dim = module.weight.shape[0]
+        orig_forward = module.forward
+        returns_tuple: list[bool] = []
 
         def forward(x, *a, **kw):
-            return torch.full(
+            # Match the module's container type: the plugin calls `o_gate(x)` and
+            # feeds the result straight into `sigmoid`, but some builds wrap the
+            # output in a (tensor, bias) tuple.
+            if not returns_tuple:
+                returns_tuple.append(isinstance(orig_forward(x, *a, **kw), tuple))
+            out = torch.full(
                 (x.shape[0], out_dim), 20.0, dtype=x.dtype, device=x.device
-            ), None
+            )
+            return (out, None) if returns_tuple[0] else out
 
         module.forward = forward
 
