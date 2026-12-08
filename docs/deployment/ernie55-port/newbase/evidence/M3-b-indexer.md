@@ -35,3 +35,15 @@ indexer 自己的 `indexer_op` 需要引擎 forward context（`get_forward_conte
 
 - `indexer_op`（写 k cache + Triton MQA logits + top-k）本身没有离线跑，靠 M3-e 端到端；
 - 样本是随机 hidden states（非真实语料），选择稳定性在真实语料上可能略低，M3-e 会用真实 prompt。
+
+## ⚠️ 更正（2026-12-09）：这次的 Jaccard=1.0 是**空转结果**
+
+本文件的测量用 T=256，而 `index_topk=2048` —— **候选位置比 k 还少，top-2048 等于全选**，
+所以"fp32 与 FP8 的 Jaccard = 1.0"是必然的，**不能说明 indexer 的选择正确**。
+同一问题也影响负对照：prompt 只有 458 token < 2048，`indexer_off` 只是把全选变成"全选里去掉
+非窗内的部分"，只能证明该通路接上了，不能证明它挑得对。
+
+**正确的做法**（未做）：用 ≥ 8K/32K/128K 的输入让 T 远大于 2048，再比 top-k 集合；
+门槛 Jaccard ≥ 0.98，并要求"去 sink / 随机 top-k / 关 indexer"三种故障能把这个门槛打破。
+
+这一条已记入 `REPORT.md` 的未闭合项（长上下文 M3）。

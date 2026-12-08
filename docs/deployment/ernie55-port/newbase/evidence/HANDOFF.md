@@ -30,7 +30,12 @@ HCA(fp8) 与 DSA(bf16) 混合 KV 共存，KV 435,852 tokens，chat 可服务；
 ## 复用要点（踩过的坑，按重要性）
 
 1. **`--kv-cache-dtype-skip-layers` 是 `nargs='+'`**（空格分隔）；写逗号会被当成一个层名，DSA latent 仍是 fp8 → sink 与 bf16 latent 全失效。
-2. **`MLAAttention` 交付的 impl 可能不是构造时那个**（`process_weights_after_loading` 会重建 `sinks`）；断言必须验身份 + 有限性，参数级实验要在载权重后重放。
+2. **sink 为 None 的已核实根因是"节点装了没打补丁的 vLLM"**，不是 impl 被重建：
+   llm26 上 `triton_mla_sparse_kernel.py` / `triton_mla_sparse.py` 的哈希与上游 `0ba926a0`
+   逐字节相同，未打补丁的 impl 把 `sinks` 吞进 `**kwargs`、从不设置 `self.sinks`（见 `M2-closeout.md`）。
+   ⚠️ 另外在 M3-e 做 `sink_off` 注入时，`__init__` 里 `fill_(-inf)` 会被覆盖，**怀疑**
+   是 `process_weights_after_loading` 重建了 `sinks`——这条只是**未证的假设**，
+   当时靠"载权重后重放"绕过去了，没有单独验证重建点。
 3. **mp 多机要 5 个 rank 秒级内一起起**，否则 601 s 内凑不齐 client（`DistStoreError`）。
 4. **服务端 hook 不命中真实请求**（只有 profile 批次），逐层抓取要用离线直调（`layer7_offline.py`）。
 5. **测 TTFT 必须每请求唯一前缀**，否则前缀缓存给出不可能的小值。

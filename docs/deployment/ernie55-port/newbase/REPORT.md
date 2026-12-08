@@ -19,7 +19,7 @@ KV 容量 435,852 tokens，chat 可服务。逐层数值对拍（M3）与 N1–N
 | M1 内核 sink（fork 分支） | ✅ 通过，69 测试 | fork 分支 `ernie55-dsa-sm80`，提交 `ce3bc9937f` |
 | M2 compat（DSA 绑定 + sink + 断言） | ✅ 通过（2 节点 TP4×PP2，sink 身份 + 载后二次校验） | `evidence/M2-closeout.md` |
 | M2 严格加载 | ✅ 通过（`experts_int8` 路径，uncovered=0/truncated=0/无白名单） | `evidence/M2-closeout.md` |
-| M3 参考实现与逐层对拍 | ✅ 完成（含 N1–N5 全部有数据） | `evidence/M3-a-kernel.md`、`M3-a2-modules.md`、`M3-b-indexer.md`、`M3-c-mhc.md`、`M3-d-hca.md`、`M3-e-controls-final.md` |
+| M3 参考实现与逐层对拍 | 🟡 **短序列通过；长上下文（T≫2048）未测**——top-2048 的选择在 T=256/458 时等于全选，相关结论作废 | `evidence/M3-a-kernel.md`、`M3-a2-modules.md`、`M3-b-indexer.md`、`M3-c-mhc.md`、`M3-d-hca.md`、`M3-e-controls-final.md` |
 | M4 全模型 TP4×PP5（20 卡、64K、experts_int8） | ✅ 启动成功（KV 435,852 tokens，chat 200） | `evidence/M4-a-full-model.md` |
 | M4-b E8 性能 + 1M KV 推算 | 🟡 新基座 E8 已测（c=1 2K TTFT 1.19s / 32K 5.74s，TPOT 28.9ms）；**与老镜像的 A/B 未做**；1M 结论：容量差 2.3–2.4×，需 ~46–48 卡 | `evidence/M4-b-e8.md` |
 | M5 GPUStack 原生部署 | ⏳ 未开始 | — |
@@ -85,7 +85,7 @@ KV 容量 435,852 tokens，chat 可服务。逐层数值对拍（M3）与 N1–N
 |---|---|---|
 | M3-a-1 | 稀疏 MLA 内核 + sink vs fp32 | 有量纲元素 **≤2 bf16 ULP**；去掉 sink 输出最大偏 9.56 |
 | M3-a-2 | 第 7 层 DSA 的 8 个子模块 | 全部 **1e-3 量级**（fused_qkv 2.7e-3 / q_a_ln 4.1e-3 / q_b 2.6e-3 / kv_a_ln 4.1e-3 / o_gate 2.6e-3 / vha 3.7e-3 / wo_b 2.5e-3 / rope 4.3e-3）|
-| M3-b | indexer 三段 + FP8 影响 | 三段 2.2–2.7e-3；**FP8 与 fp32 的 top-2048 Jaccard = 1.0000** |
+| M3-b | indexer 三段 + FP8 影响 | 三段 2.2–2.7e-3；~~FP8 vs fp32 top-2048 Jaccard=1.0~~ **作废：T=256 < topk=2048，等于全选**（见 `M3-b-indexer.md` 更正段）|
 | M3-c | mHC pre（fork 实现 vs 独立 torch） | post_mix 2.3e-3 / comb_mix 3.9e-3 / layer_input 5.2e-3 |
 | M3-d | HCA 层 8 个子模块 | 2.1–4.5e-3；`attn_sink` 逐位一致；inverse RoPE 源码级确认**只做一次** |
 | M3-e | 8 层端到端负对照（458 token 同一 prompt） | **N1–N5 全部显著**：sink_off +31.47 / dsa_skip −592.49 / vha_off −420.55 / gate_off −470.89 / indexer_off −305.69；`indexer_off` 只影响 329/458 个 token，正好等于"前 128 在滑窗内"的预期 |
