@@ -15,7 +15,7 @@
 | M1 内核 sink（fork 分支） | ✅ 通过，69 测试 | fork 分支 `ernie55-dsa-sm80`，提交 `ce3bc9937f` |
 | M2 compat（DSA 绑定 + sink + 断言） | ✅ 通过（2 节点 TP4×PP2，sink 身份 + 载后二次校验） | `evidence/M2-closeout.md` |
 | M2 严格加载 | ✅ 通过（`experts_int8` 路径，uncovered=0/truncated=0/无白名单） | `evidence/M2-closeout.md` |
-| M3 参考实现与逐层对拍 | ⏳ 未开始（M2 关闭后开始） | — |
+| M3 参考实现与逐层对拍 | 🟡 a/b/c/d 通过，e 部分（2/5 负对照有数据） | `evidence/M3-a-kernel.md`、`M3-a2-modules.md`、`M3-b-indexer.md`、`M3-c-mhc.md`、`M3-d-hca.md`、`M3-e-controls.md` |
 | M4 全模型 4 节点 | ⏳ 未开始 | — |
 | M5 GPUStack 原生部署 | ⏳ 未开始 | — |
 
@@ -70,6 +70,23 @@
   此后所有测量脚本先断言 `nvidia-smi --query-compute-apps` 为空。
 - **路线选择**：M4/M5 用**路线 A**（`--kv-cache-dtype-skip-layers 7,14,21,28,35,42`），
   路线 B 仅作备选；启动时若 block_size 被 Phase 3 改动应直接报错。
+
+## 4c. M3 对拍结果（2026-12-08）
+
+| 部分 | 内容 | 结果 |
+|---|---|---|
+| M3-a-1 | 稀疏 MLA 内核 + sink vs fp32 | 有量纲元素 **≤2 bf16 ULP**；去掉 sink 输出最大偏 9.56 |
+| M3-a-2 | 第 7 层 DSA 的 8 个子模块 | 全部 **1e-3 量级**（fused_qkv 2.7e-3 / q_a_ln 4.1e-3 / q_b 2.6e-3 / kv_a_ln 4.1e-3 / o_gate 2.6e-3 / vha 3.7e-3 / wo_b 2.5e-3 / rope 4.3e-3）|
+| M3-b | indexer 三段 + FP8 影响 | 三段 2.2–2.7e-3；**FP8 与 fp32 的 top-2048 Jaccard = 1.0000** |
+| M3-c | mHC pre（fork 实现 vs 独立 torch） | post_mix 2.3e-3 / comb_mix 3.9e-3 / layer_input 5.2e-3 |
+| M3-d | HCA 层 8 个子模块 | 2.1–4.5e-3；`attn_sink` 逐位一致；inverse RoPE 源码级确认**只做一次** |
+| M3-e | 8 层端到端负对照 | `dsa_skip` Δsum=−14.07、`vha_off` Δsum=−27.60（均有效）；`sink_off`/`indexer_off`/`gate_off` **待补** |
+
+**M3-e 未完成的三项及原因**（改动已就位，只差运行）：
+`sink_off` 的注入在 `__init__` 里被 `process_weights_after_loading` 重建 `impl.sinks` 覆盖
+（已改为载权重后重放）；`indexer_off` 需要 >128 token 的 prompt（30 token 全在滑窗内，
+indexer 本就不参与，已准备 546 token prompt）；`gate_off` 用了不存在的 `module.output_size`（已修）。
+harness 目前每个控制需重建容器 + 约 12 分钟启动。
 
 ## 5. 复现步骤
 

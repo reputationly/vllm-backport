@@ -30,6 +30,11 @@ _APPLIED = False
 
 # DSA layers built so far, used by the post-load sink verification.
 _DSA_LAYERS: list[object] = []
+# HCA layers, for the parameter-level fault controls.
+_HCA_LAYERS: list[object] = []
+# Fault callbacks that must run *after* `process_weights_after_loading`, which
+# rebuilds `impl.sinks` from the `attn_sink` parameter.
+_FAULT_POST_HOOKS: list[object] = []
 
 # kv_lora_rank (512) + qk_rope_head_dim (64): the sparse-MLA row width.
 DSA_KV_HEAD_SIZE = 576
@@ -490,6 +495,8 @@ def _patch_strict_load() -> None:
 
         def process_weights_after_loading(self, *args, **kwargs):
             orig_post(self, *args, **kwargs)
+            for hook in _FAULT_POST_HOOKS:
+                hook()
             _verify_sinks()
 
         process_weights_after_loading._ernie_sink_recheck = True
@@ -678,14 +685,12 @@ def _patch_faults() -> None:
     def gate_open(layer) -> None:
         module = layer.o_gate
 
+        out_dim = module.weight.shape[0]
+
         def forward(x, *a, **kw):
-            out = torch.full(
-                (x.shape[0], module.output_size),
-                20.0,
-                dtype=x.dtype,
-                device=x.device,
-            )
-            return out, None
+            return torch.full(
+                (x.shape[0], out_dim), 20.0, dtype=x.dtype, device=x.device
+            ), None
 
         module.forward = forward
 
@@ -734,12 +739,30 @@ def _patch_faults() -> None:
 
     M.Ernie5_5DSAAttention.__init__ = dsa_init
 
+    # `process_weights_after_loading` rebuilds `impl.sinks` from `attn_sink`, so
+    # parameter-level faults have to be replayed afterwards.
+    if fault in ("sink_off", "gate_off"):
+
+        def replay() -> None:
+            for layer in _DSA_LAYERS:
+                hook(layer)
+            for layer in _HCA_LAYERS:
+                if fault == "sink_off":
+                    with torch.no_grad():
+                        layer.attn_sink.fill_(float("-inf"))
+                elif fault == "gate_off":
+                    gate_open(layer)
+            _log(f"fault replayed after weight load: {fault}")
+
+        _FAULT_POST_HOOKS.append(replay)
+
     if fault in ("sink_off", "vha_off", "gate_off"):
         hca_cls = A.select_ernie5_5_hca_cls("fp8")
         orig_hca = hca_cls.__init__
 
         def hca_init(self, *a, **kw):
             orig_hca(self, *a, **kw)
+            _HCA_LAYERS.append(self)
             if fault == "sink_off":
                 with torch.no_grad():
                     self.attn_sink.fill_(float("-inf"))
