@@ -16,7 +16,7 @@
 | M2 compat（DSA 绑定 + sink + 断言） | ✅ 通过（2 节点 TP4×PP2，sink 身份 + 载后二次校验） | `evidence/M2-closeout.md` |
 | M2 严格加载 | ✅ 通过（`experts_int8` 路径，uncovered=0/truncated=0/无白名单） | `evidence/M2-closeout.md` |
 | M3 参考实现与逐层对拍 | ✅ 完成（含 N1–N5 全部有数据） | `evidence/M3-a-kernel.md`、`M3-a2-modules.md`、`M3-b-indexer.md`、`M3-c-mhc.md`、`M3-d-hca.md`、`M3-e-controls-final.md` |
-| M4 全模型 4 节点 | ⏳ 未开始 | — |
+| M4 全模型 TP4×PP5（20 卡、64K、experts_int8） | ✅ 启动成功（KV 435,852 tokens，chat 200） | `evidence/M4-a-full-model.md` |
 | M5 GPUStack 原生部署 | ⏳ 未开始 | — |
 
 ## 2. 关键数字
@@ -68,7 +68,8 @@
   warmup 全程通过、KV 37,284 tokens、启动成功（`evidence/warmup-jit-retest.md`）。
   llm21 上的三次 OOM 是**节点残留显存**（孤儿 runner 进程）造成的，不是 warmup 本身。
   此后所有测量脚本先断言 `nvidia-smi --query-compute-apps` 为空。
-- **路线选择**：M4/M5 用**路线 A**（`--kv-cache-dtype-skip-layers 7,14,21,28,35,42`），
+- **路线选择**：M4/M5 用**路线 A**（`--kv-cache-dtype-skip-layers 7 14 21 28 35 42`——注意该参数是
+  `nargs='+'`，**空格分隔**，写成逗号会被当成一个字符串、一层都匹配不上），
   路线 B 仅作备选；启动时若 block_size 被 Phase 3 改动应直接报错。
 
 ## 4c. M3 对拍结果（2026-12-08）
