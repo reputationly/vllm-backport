@@ -219,6 +219,45 @@ def _patch_dsa() -> None:
 
 
 # --------------------------------------------------------------------------- #
+# 2b. Route B for the DSA latent dtype (no --kv-cache-dtype-skip-layers)
+# --------------------------------------------------------------------------- #
+def _patch_dtype_route() -> None:
+    """M0-4 route B: force the DSA latent to bf16 per layer.
+
+    Route A (`--kv-cache-dtype-skip-layers`) makes the engine run Phase 3
+    (`_align_heterogeneous_kv_block_size`), which we verified keeps `block_size`
+    at 256 but re-estimates pages from `model_config.get_head_size()`. Route B
+    avoids Phase 3 entirely by rewriting the cache-config *copy* that the plugin
+    already hands to `MLAAttention` (`attention.py:869`, the copy is created in
+    `Ernie5_5DSAAttention.__init__`, so wrapping the outer `__init__` cannot
+    reach it — wrap `Ernie5_5MLAAttention.__init__` instead).
+
+    Selected with `ERNIE_DSA_DTYPE_ROUTE=wrapper`; default stays route A.
+    """
+    import os
+
+    route = os.getenv("ERNIE_DSA_DTYPE_ROUTE", "skip-layers")
+    if route != "wrapper":
+        _log(f"dsa dtype route: {route}")
+        return
+
+    import vllm_ernie.models.ernie5_5.nvidia.attention as A
+
+    orig = A.Ernie5_5MLAAttention.__init__
+
+    def __init__(self, *args, **kwargs):
+        cache_config = kwargs.get("cache_config")
+        if cache_config is not None and cache_config.cache_dtype != "auto":
+            kwargs["cache_config"] = dataclasses.replace(
+                cache_config, cache_dtype="auto"
+            )
+        orig(self, *args, **kwargs)
+
+    A.Ernie5_5MLAAttention.__init__ = __init__
+    _log("dsa dtype route: wrapper (per-layer cache_config copy -> auto)")
+
+
+# --------------------------------------------------------------------------- #
 # 3. KV spec hook rename (get_kv_cache_spec -> get_kv_cache_config)
 # --------------------------------------------------------------------------- #
 def _patch_kv_spec() -> None:
@@ -406,7 +445,8 @@ def apply() -> None:
     if _APPLIED:
         return
     for fn in (_patch_config_layer_types, _patch_hca, _patch_mhc, _patch_dsa,
-               _patch_kv_spec, _patch_strict_load, _assert_bindings):
+               _patch_dtype_route, _patch_kv_spec, _patch_strict_load,
+               _assert_bindings):
         try:
             fn()
         except Exception:
