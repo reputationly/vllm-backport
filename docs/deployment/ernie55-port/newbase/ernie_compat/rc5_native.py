@@ -1,0 +1,253 @@
+"""ERNIE-5.5 on the fork's 20261202 base (rc5): native DSA + HCA adapter.
+
+Installed into the plugin package and imported from `vllm_ernie.register()` so it
+runs after the plugin is fully imported (avoids the circular import that a
+top-level import in `__init__.py` triggers).
+
+What it changes (all in `ernie_compat`, plugin sources untouched):
+
+1. HCA layers run on the fork's SM8x DSV4 attention class (per
+   `ernie55-newbase-port-design.md` §4.2): reuse the base `forward`, capture the
+   gate in `_split_qkv_and_norm`, mix VHA before the base `_o_proj`, apply the
+   gate in a `wo_b` pre-hook.
+2. DSA layers keep the plugin's native class and move their attention backend to
+   a sink-capable Triton sparse-MLA backend (kernel sink support is in the fork
+   branch `ernie55-dsa-sm80`).
+3. `get_kv_cache_spec` was renamed to `get_kv_cache_config` upstream; the plugin's
+   two overrides are dead on this base, so re-apply `_dsa_page_spec` to the new
+   `KVCacheLayerConfig`.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import traceback
+
+import torch
+
+_APPLIED = False
+
+# kv_lora_rank (512) + qk_rope_head_dim (64): the sparse-MLA row width.
+DSA_KV_HEAD_SIZE = 576
+
+
+def _log(msg: str) -> None:
+    print(f"[ernie-compat] {msg}", flush=True)
+
+
+# --------------------------------------------------------------------------- #
+# 0. Config: `layer_types` / `compress_rates` for the new DSV4 attention
+# --------------------------------------------------------------------------- #
+def _patch_config_layer_types() -> None:
+    """The 20261202 DSV4 attention reads `config.layer_types[layer_id]`.
+
+    ERNIE's checkpoint carries per-layer `compress_ratios` instead (>0 = HCA,
+    <=0 = DSA), and the plugin never set the two new fields. The names must be
+    ones `huggingface_hub` accepts; `heavily_compressed_attention` is what the
+    fork's own compressor kernel keys on.
+    """
+    from vllm_ernie.models.ernie5_5.config import Ernie5_5Config
+
+    orig_init = Ernie5_5Config.__init__
+
+    def __init__(self, *args, **kwargs):
+        orig_init(self, *args, **kwargs)
+        _fill_layer_types(self)
+
+    __init__._ernie_layer_types = True
+    Ernie5_5Config.__init__ = __init__
+
+    draft = getattr(Ernie5_5Config, "to_bundled_dspark_draft", None)
+    if draft is not None:
+        def to_bundled_dspark_draft(self, *a, **kw):
+            out = draft(self, *a, **kw)
+            _fill_layer_types(self)
+            return out
+
+        Ernie5_5Config.to_bundled_dspark_draft = to_bundled_dspark_draft
+    _log("config -> layer_types / compress_rates shim")
+
+
+def _fill_layer_types(cfg) -> None:
+    ratios = list(getattr(cfg, "compress_ratios", None) or [])
+    if not ratios:
+        return
+    types = []
+    for r in ratios:
+        types.append("heavily_compressed_attention" if int(r) > 0 else "indexed_attention")
+    cfg.layer_types = types
+    cfg.compress_rates = {"heavily_compressed_attention": 128, "indexed_attention": 0}
+
+
+# --------------------------------------------------------------------------- #
+# 1. HCA: plugin mixin + fork SM8x DSV4 attention
+# --------------------------------------------------------------------------- #
+def _patch_hca() -> None:
+    import vllm_ernie.models.ernie5_5.nvidia.attention as A
+    import vllm_ernie.models.ernie5_5.nvidia.model as M
+    from vllm.models.deepseek_v4.ampere.ampere_sparse import (
+        DeepseekV4AmpereMLAAttention as AmpBase,
+    )
+
+    class Ernie5_5HCA_Ampere(A.Ernie5_5HCAAttentionMixin, AmpBase):
+        """HCA layer on the SM8x DSV4 attention (bf16 o_proj + VHA + gate)."""
+
+        # The mixin's own forward is the Hopper path; use the fork's.
+        forward = AmpBase.forward
+
+        def __init__(self, vllm_config, prefix, **kwargs):
+            self._ernie_gate = None
+            super().__init__(vllm_config, prefix, **kwargs)
+            self.wo_b.register_forward_pre_hook(self._ernie_apply_o_gate)
+
+        def _split_qkv_and_norm(self, qr_kv):
+            qr, qr_scale, kv = super()._split_qkv_and_norm(qr_kv)
+            if qr_scale is not None:
+                raise RuntimeError("ERNIE o_gate needs the bf16 q-lora activations")
+            self._ernie_gate = self.o_gate(qr)
+            return qr, qr_scale, kv
+
+        def _o_proj(self, o, positions):
+            if not isinstance(o, torch.Tensor) or self._wo_b_scale is not None:
+                raise RuntimeError("ERNIE o_proj needs the bf16 einsum + wo_b path")
+            return super()._o_proj(self.vha(o), positions)
+
+        def _ernie_apply_o_gate(self, module, args):
+            if self._ernie_gate is None:
+                return None
+            (z,) = args
+            return (z * torch.sigmoid(self._ernie_gate).view_as(z),)
+
+    A.Ernie5_5HCA_Ampere = Ernie5_5HCA_Ampere
+    A.select_ernie5_5_hca_cls = lambda kv_cache_dtype: Ernie5_5HCA_Ampere
+    M.select_ernie5_5_hca_cls = A.select_ernie5_5_hca_cls
+    _log("hca -> Ernie5_5HCA_Ampere")
+
+
+# --------------------------------------------------------------------------- #
+# 2. DSA: native class + sink-capable Triton sparse backend
+# --------------------------------------------------------------------------- #
+def _patch_dsa() -> None:
+    import vllm_ernie.models.ernie5_5.nvidia.attention as A
+    from vllm.v1.attention.backends.mla.triton_mla_sparse import (
+        TritonMLASparseBackend,
+        TritonMLASparseImpl,
+    )
+
+    class Ernie5_5TritonMLASparseImpl(TritonMLASparseImpl):
+        def __init__(self, *args, sinks: torch.Tensor | None = None, **kwargs):
+            if sinks is None:
+                raise RuntimeError("ERNIE DSA requires attention sinks")
+            super().__init__(*args, sinks=sinks, **kwargs)
+
+    class Ernie5_5TritonMLASparseBackend(TritonMLASparseBackend):
+        @staticmethod
+        def get_name() -> str:
+            return "ERNIE_TRITON_MLA_SPARSE"
+
+        @staticmethod
+        def get_impl_cls():
+            return Ernie5_5TritonMLASparseImpl
+
+        @classmethod
+        def supports_sink(cls) -> bool:
+            return True
+
+    def _strict_sink_check(head_size: int, kv_cache_dtype: str) -> None:
+        """Only the row width is decidable here.
+
+        The plugin passes the *global* `cache_config.cache_dtype`, which stays
+        "fp8" when the DSA layers are excluded through
+        `--kv-cache-dtype-skip-layers`, so the effective per-layer dtype can
+        only be verified on the built objects (`_assert_bindings`).
+        """
+        if head_size != DSA_KV_HEAD_SIZE:
+            raise RuntimeError(
+                f"ERNIE DSA expects head_size {DSA_KV_HEAD_SIZE}, got {head_size}"
+            )
+        if kv_cache_dtype not in ("auto", "bfloat16", "fp8", "fp8_e4m3", "fp8_ds_mla"):
+            raise RuntimeError(f"ERNIE DSA: unsupported kv_cache_dtype {kv_cache_dtype!r}")
+
+    A.Ernie5_5FlashMLASparseBackend = Ernie5_5TritonMLASparseBackend
+    A._check_sink_backend = _strict_sink_check
+    _log("dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)")
+
+
+# --------------------------------------------------------------------------- #
+# 3. KV spec hook rename (get_kv_cache_spec -> get_kv_cache_config)
+# --------------------------------------------------------------------------- #
+def _patch_kv_spec() -> None:
+    import vllm_ernie.models.ernie5_5.nvidia.attention as A
+
+    def _wrap(cls):
+        base = cls.get_kv_cache_config
+
+        def get_kv_cache_config(self, vllm_config):
+            cfg = base(self, vllm_config)
+            return dataclasses.replace(cfg, spec=A._dsa_page_spec(cfg.spec, vllm_config))
+
+        cls.get_kv_cache_config = get_kv_cache_config
+        return cls
+
+    # The upstream rename also hit `DeepseekV32IndexerCache`, so both the MLA
+    # layer and the indexer cache need the page spec re-applied.
+    for cls in (
+        getattr(A, "Ernie5_5MLAAttention", None),
+        getattr(A, "Ernie5_5IndexerCache", None),
+    ):
+        if cls is None:
+            continue
+        if "get_kv_cache_config" not in cls.__dict__:
+            _wrap(cls)
+            _log(f"kv spec wrapped: {cls.__name__}")
+    _log("kv spec -> _dsa_page_spec re-applied via get_kv_cache_config")
+
+
+# --------------------------------------------------------------------------- #
+# 4. Post-construction assertions for every DSA layer
+# --------------------------------------------------------------------------- #
+def _assert_bindings() -> None:
+    import vllm_ernie.models.ernie5_5.nvidia.attention as A
+    import vllm_ernie.models.ernie5_5.nvidia.model as M
+
+    orig = M.Ernie5_5DSAAttention.__init__
+    if getattr(orig, "_ernie_checked", False):
+        return
+
+    def __init__(self, *args, **kwargs):
+        orig(self, *args, **kwargs)
+        impl = getattr(self.mla_attn, "impl", None)
+        backend = self.mla_attn.attn_backend  # a class, not an instance
+        checks = [
+            (getattr(backend, "__name__", "") == "Ernie5_5TritonMLASparseBackend",
+             "backend class"),
+            (type(impl).__name__ == "Ernie5_5TritonMLASparseImpl", "impl class"),
+            (getattr(self.mla_attn, "kv_cache_dtype", None) == "auto", "latent dtype bf16"),
+            (getattr(impl, "sinks", None) is self.attn_sink, "sinks bound to attn_sink"),
+        ]
+        bad = [name for ok, name in checks if not ok]
+        if bad:
+            raise RuntimeError(f"ERNIE DSA binding check failed: {bad}")
+        _log(
+            f"dsa layer ok: heads={impl.num_heads} head={impl.head_size} "
+            f"latent={self.mla_attn.kv_cache_dtype} sinks={impl.sinks.numel()}"
+        )
+
+    __init__._ernie_checked = True
+    M.Ernie5_5DSAAttention.__init__ = __init__
+
+
+def apply() -> None:
+    global _APPLIED
+    if _APPLIED:
+        return
+    for fn in (_patch_config_layer_types, _patch_hca, _patch_dsa, _patch_kv_spec,
+               _assert_bindings):
+        try:
+            fn()
+        except Exception:
+            _log(f"{fn.__name__} FAILED")
+            traceback.print_exc()
+            raise
+    _APPLIED = True
+    _log("all patches applied")
