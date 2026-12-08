@@ -117,3 +117,25 @@ vllm serve /root/Models/ERNIE-5.5-Slice8 --trust-remote-code --dtype bfloat16 \
    因此 T4a 对拍与 E8 对比都要在 PP5/64K 上做（或两边统一改 PP4 重测）；
    1M 上下文能否放下要用 M4 实测的**每 token KV 字节数**推算，不得从切片外推。
 3. **M5**：GPUStack 原生部署（**路线 A**）+ 浸泡
+
+## 7. M4 现状与唯一未闭合项（2026-12-09）
+
+| 项 | 状态 |
+|---|---|
+| 全模型 43 层、TP4×PP5（20 卡）、`experts_int8`、64K 起来 | ✅ KV 435,852 tokens，chat 200 且回答连贯 |
+| E8 新基座基线 | ✅ c=1 2K TTFT 1.194s / 32K 5.735s，TPOT 28.9ms；c=8 2K 2.978s / 32K 23.342s |
+| **E8 与老镜像的 A/B（设计门槛）** | ❌ **未做**。老镜像 `arm64-sm80-ernie55-20261208b` 只存在于 llm21 一台，另外 4 台需要拉取（~20 GB/台），本轮预算内不可行 |
+| 1M KV 可行性 | ✅ 结论：实测容量 435,852 token，**单 1M 请求不可行**，差 2.3–2.4×（需 ~46–48 卡 same util，或下调上下文目标） |
+
+**闭合 A/B 的确切做法**（下一轮或后续任何人可执行）：
+
+1. 在 5 台节点上准备镜像 `arm64-sm80-ernie55-20261208b`（老基座 + 交付 INT8 配置）；
+2. 用与 E8 完全相同的 `evidence/e8_final.py`（每请求唯一前缀，规避前缀缓存）；
+3. 同拓扑（TP4×PP5、`--max-model-len 65536`）、同 `experts_int8`；
+4. 比较 32K c=1 的 TTFT / TPOT，门槛是 ≤ 老镜像 × 1.25。
+
+## 8. 环境与清理
+
+所有用过的节点（llm21/llm26/llm45/llm59/llmc01/llmc11）在每轮结束都已清理：
+`nvidia-smi --query-compute-apps` 为 0、显存 4 MiB、测试容器删除；
+llmc01 上保留一个 **CPU** 容器 `m3ref`（只挂 checkpoint 与 dump，不占 GPU）。
