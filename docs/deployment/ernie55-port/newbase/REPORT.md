@@ -64,8 +64,10 @@
 - **严格加载**：只用 NaN 毒化（逐元素，TP 下有效），**无白名单**；唯一例外是 HCA `attn_sink`
   的 kernel padding 尾（按层类型判断，尾部填 `-inf`）。`ffn.gate.weight`、`hc_*_scale`
   实测均为完整写入（`truncated=0`）。专家完整性由 NaN 行块覆盖推导，CPU 负对照含"丢一个专家的 w3"。
-- **`enable_jit_warmup=false` 不能去掉**：util 0.85/0.80/0.70 三次都在载权重阶段 OOM
-  （需额外 1 GiB），E8 前必须在 M4 拓扑上重测。
+- **`enable_jit_warmup=false` 已删除**（此前结论有误）：在干净节点 llm45 上不传该开关，
+  warmup 全程通过、KV 37,284 tokens、启动成功（`evidence/warmup-jit-retest.md`）。
+  llm21 上的三次 OOM 是**节点残留显存**（孤儿 runner 进程）造成的，不是 warmup 本身。
+  此后所有测量脚本先断言 `nvidia-smi --query-compute-apps` 为空。
 - **路线选择**：M4/M5 用**路线 A**（`--kv-cache-dtype-skip-layers 7,14,21,28,35,42`），
   路线 B 仅作备选；启动时若 block_size 被 Phase 3 改动应直接报错。
 
@@ -83,8 +85,10 @@ vllm serve /root/Models/ERNIE-5.5-Slice8 --trust-remote-code --dtype bfloat16 \
   --tensor-parallel-size 4 --pipeline-parallel-size 1 \
   --distributed-executor-backend mp --max-model-len 4096 --block-size 256 \
   --kv-cache-dtype fp8 --kv-cache-dtype-skip-layers 7 \
-  --kernel-config '{"enable_jit_warmup": false}' --gpu-memory-utilization 0.85
+  --gpu-memory-utilization 0.85
 ```
+
+（`--kernel-config '{"enable_jit_warmup": false}'` 已不再需要，见 §4b。）
 
 ## 6. 下一步
 
