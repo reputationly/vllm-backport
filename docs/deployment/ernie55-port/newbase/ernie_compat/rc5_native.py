@@ -551,8 +551,12 @@ def _install_dump_hook(layer) -> None:
     layer._ernie_dumped = True
     outdir = pathlib.Path(os.getenv("ERNIE_DUMP_DIR", "/tmp/dump7"))
     outdir.mkdir(parents=True, exist_ok=True)
+    overwrite = os.getenv("ERNIE_DUMP_OVERWRITE") == "1"
+
     def hook(module, args, kwargs, output):
-        if (outdir / "done").exists():
+        # Long-context runs may split a prompt into several chunks; overwriting
+        # keeps the last (longest-prefix) sample instead of the first one.
+        if not overwrite and (outdir / "done").exists():
             return output
         # The plugin's forward takes (positions, hidden_states, ...) positionally,
         # so accept both call styles; warmup runs with tiny token counts are skipped.
@@ -560,7 +564,8 @@ def _install_dump_hook(layer) -> None:
         positions = kwargs.get("positions", args[0] if args else None)
         if hidden_states is None or positions is None:
             return output
-        if not torch.is_tensor(hidden_states) or hidden_states.shape[0] < 8:
+        min_tokens = int(os.getenv("ERNIE_DUMP_MIN_TOKENS", "8"))
+        if not torch.is_tensor(hidden_states) or hidden_states.shape[0] < min_tokens:
             return output
         torch.save(
             {
@@ -568,8 +573,17 @@ def _install_dump_hook(layer) -> None:
                 "positions": positions.detach().cpu(),
                 "out": output.detach().float().cpu(),
                 "attn_sink": module.attn_sink.detach().float().cpu(),
+                # Two buffers matter: the indexer's own picks (pre-merge, what the
+                # long-context gate compares against) and the merged result.
+                "indexer_raw": (
+                    module.indexer.indexer_op.topk_indices_buffer[: hidden_states.shape[0]]
+                    .detach().cpu()
+                    if getattr(module, "indexer", None) is not None
+                    and getattr(module.indexer, "indexer_op", None) is not None
+                    else None
+                ),
                 "topk": (
-                    module.indexer.topk_indices_buffer.detach().cpu()
+                    module.indexer.topk_indices_buffer[: hidden_states.shape[0]].detach().cpu()
                     if getattr(module, "indexer", None) is not None
                     and getattr(module.indexer, "topk_indices_buffer", None) is not None
                     else None
@@ -577,7 +591,8 @@ def _install_dump_hook(layer) -> None:
             },
             outdir / "layer7.pt",
         )
-        (outdir / "done").write_text("1")
+        if not overwrite:
+            (outdir / "done").write_text("1")
         _log(f"dumped layer7 to {outdir}")
         return output
 
@@ -595,7 +610,7 @@ def _install_dump_hook(layer) -> None:
         # `kv_rows` is a strided cache view, so only record a real eager call.
         if torch.cuda.is_current_stream_capturing():
             return out
-        if kernel_path.exists() or q.shape[0] < 16:
+        if (kernel_path.exists() and not overwrite) or q.shape[0] < 16:
             return out
         try:
             payload = {
