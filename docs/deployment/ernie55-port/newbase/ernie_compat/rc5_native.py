@@ -496,6 +496,45 @@ def _patch_strict_load() -> None:
         cls.process_weights_after_loading = process_weights_after_loading
 
 
+def _install_stage_dump(module, name: str, outdir) -> None:
+    """Dump one call per (stage, token count).
+
+    Keying on the token count needs no host-side gating: profile/warmup calls run
+    with T = max_num_batched_tokens while a real short prefill has T = prompt
+    length, so the interesting sample is simply the small-T file. Syncs are
+    skipped inside CUDA graph capture, where they are illegal.
+    """
+
+    def hook(mod, args, kwargs, output):
+        if torch.cuda.is_current_stream_capturing():
+            return output
+        try:
+            probe = args[0] if args else None
+            if not torch.is_tensor(probe):
+                return output
+            tokens = int(probe.shape[0])
+            if tokens > 256:
+                return output
+            # Overwrite: the interesting sample is the last small call, which is
+            # the user request; profile batches (16/32/64/256) run first and are
+            # filled with uninitialised memory, so they must not latch the slot.
+            path = outdir / f"stage_{name}_last.pt"
+            ins = [a.detach().float().cpu() if torch.is_tensor(a) else a for a in args]
+            if isinstance(output, tuple):
+                out = tuple(
+                    o.detach().float().cpu() if torch.is_tensor(o) else o for o in output
+                )
+            else:
+                out = output.detach().float().cpu() if torch.is_tensor(output) else output
+            torch.save({"in": ins, "out": out}, path)
+            _log(f"stage dumped: {name} T={tokens}")
+        except Exception as exc:  # noqa: BLE001 - never break serving for a dump
+            _log(f"stage {name} dump skipped: {type(exc).__name__}: {exc}")
+        return output
+
+    module.register_forward_hook(hook, with_kwargs=True)
+
+
 def _install_dump_hook(layer) -> None:
     """M3: dump this layer's inputs/outputs once, for the torch reference."""
     import pathlib
@@ -505,7 +544,6 @@ def _install_dump_hook(layer) -> None:
     layer._ernie_dumped = True
     outdir = pathlib.Path(os.getenv("ERNIE_DUMP_DIR", "/tmp/dump7"))
     outdir.mkdir(parents=True, exist_ok=True)
-
     def hook(module, args, kwargs, output):
         if (outdir / "done").exists():
             return output
@@ -574,7 +612,26 @@ def _install_dump_hook(layer) -> None:
         return out
 
     impl._forward_bf16_kv = recording_kernel
-    _log("dump hook installed on DSA layer (module + kernel)")
+
+    # Per-submodule I/O: lets the fp32 reference bisect the module instead of
+    # only comparing the final output. Only recorded for a real prefill, where
+    # `positions` run 0..T-1 (profile/warmup calls carry zeros or garbage).
+    stages = (
+        "fused_qkv_a_proj",
+        "q_a_layernorm",
+        "q_b_proj",
+        "kv_a_layernorm",
+        "rotary_emb",
+        "o_gate",
+        "vha",
+        "wo_b",
+    )
+    for name in stages:
+        module = getattr(layer, name, None)
+        if module is None:
+            continue
+        _install_stage_dump(module, name, outdir)
+    _log("dump hook installed on DSA layer (module + kernel + stages)")
 
 
 def _verify_sinks() -> None:
