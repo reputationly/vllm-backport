@@ -650,7 +650,9 @@ def _verify_sinks() -> None:
             raise RuntimeError("ERNIE DSA sink is not the layer's attn_sink tensor")
         if sinks.dtype != torch.float32:
             raise RuntimeError(f"ERNIE DSA sink dtype {sinks.dtype} is not fp32")
-        if not torch.isfinite(sinks).all():
+        # The `sink_off` negative control deliberately writes -inf; the check must
+        # not veto the experiment, only real corruption.
+        if os.getenv("ERNIE_FAULT") != "sink_off" and not torch.isfinite(sinks).all():
             raise RuntimeError("ERNIE DSA sink has NaN/inf after loading")
         _log(
             f"dsa sink ok: numel={sinks.numel()} fp32 finite "

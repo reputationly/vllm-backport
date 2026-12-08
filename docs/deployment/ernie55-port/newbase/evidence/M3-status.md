@@ -27,3 +27,20 @@
   报 `Invalid JSON: key must be a string`）；
 - 单次启动约 10–12 分钟，等待窗口给到 20 分钟；
 - 失败时**不要**自动删容器，否则没法看日志（当前脚本会删，建议调试时手动跑）。
+
+
+## 第 10 轮补充（2026-12-08 晚）
+
+- **长 prompt 的 baseline 指纹已取得**：458 token，`sum(logprob) = -7002.4739`
+  （llmc01，路径 `/root/m3i_baseline.json`）。这是后面三个控制要对比的基准。
+- **`sink_off` 失败原因（已修）**：`_verify_sinks` 严格拒绝 `-inf` sink，
+  于是故障注入被自己的断言挡住（`RuntimeError: ERNIE DSA sink has NaN/inf after loading`）。
+  已改为：当 `ERNIE_FAULT=sink_off` 时跳过有限性检查（身份/类型检查仍保留）。
+- **`one_control.sh` 的 health 检查写错**：容器用 `--host <节点IP>` 绑定，`http://127.0.0.1`
+  探不通，导致明明已 `Application startup complete` 也判 NOT_READY。已改为用节点 IP。
+- **改用 Python driver**（`evidence/controls_driver.py`，已 `py_compile` 通过并在 llmc11 上跑通前半段），
+  彻底避开 shell 引号问题；它用 `urllib` 探 `/health`、发 completions、写 JSON。
+- 并行化：llmc01 与 llmc11 两台各跑一个控制可以把 wall-clock 减半。
+
+**第 11 轮计划**：用 driver 在 llmc01/llmc11 并行跑 `sink_off` + `indexer_off`，再跑 `gate_off`，
+与 baseline(458 token, -7002.4739) 比 Δsum/Δmean；完成后 M3-e 关闭并转入 M4。
