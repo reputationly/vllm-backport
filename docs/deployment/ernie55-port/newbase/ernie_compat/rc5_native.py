@@ -263,13 +263,21 @@ def _patch_kv_spec() -> None:
 # 3b. Strict loading: every checkpoint tensor must be consumed
 # --------------------------------------------------------------------------- #
 def _patch_strict_load() -> None:
-    """Wrap (not replace) the plugin's loader and fail on unconsumed tensors.
+    """Prove every parameter was actually written by the checkpoint.
 
-    The old `patch_loader` silently skipped names it could not map, which is how
-    the DSA weights ended up dropped (`dsa-audit-findings.md`). The plugin's own
-    loader already knows the mapping, the TP sharding and the expert mapping, so
-    wrap it: record every checkpoint name pulled and compare with what the loader
-    reports as loaded.
+    Name-set comparison cannot do this: the plugin's loader reports model-side
+    names, some of which are derived (`lm_head.multimax_ranges`), while the
+    checkpoint side uses the HF names. Instead, poison every floating-point
+    parameter with NaN before loading and look for survivors afterwards:
+
+    * a fully-NaN parameter had **no source** in the checkpoint (the failure the
+      old `patch_loader` hid, e.g. the DSA weights);
+    * a partially-NaN parameter was **truncated** (the loader copied fewer
+      elements than the parameter holds, e.g. the `wo_b` / `o_gate` case in
+      `dsa-audit-findings.md`).
+
+    Known intentional partial writes are reported but not fatal: `attn_sink`
+    (HCA pads past the local heads) and the `hc_*_scale` shard slice.
     """
     import vllm_ernie.models.ernie5_5.nvidia.model as M
 
@@ -278,41 +286,49 @@ def _patch_strict_load() -> None:
     if getattr(orig, "_ernie_strict", False):
         return
 
+    _PARTIAL_OK = ("attn_sink", "hc_attn_scale", "hc_ffn_scale", "hc_res_scale")
+
     def load_weights(self, weights, *args, **kwargs):
-        pulled: list[str] = []
+        poisoned: dict[str, int] = {}
+        for name, param in self.named_parameters():
+            if param.is_floating_point():
+                param.data.fill_(float("nan"))
+                poisoned[name] = param.numel()
 
-        def recording(iterable):
-            for name, tensor in iterable:
-                pulled.append(name)
-                yield name, tensor
+        loaded = orig(self, weights, *args, **kwargs)
 
-        loaded = orig(self, recording(weights), *args, **kwargs)
-        loaded = set(loaded) if loaded is not None else set()
-        unconsumed = [n for n in pulled if n not in loaded]
+        missing: list[str] = []
+        truncated: list[tuple[str, int, int]] = []
+        for name, param in self.named_parameters():
+            if name not in poisoned:
+                continue
+            n_nan = int(torch.isnan(param).sum().item())
+            if n_nan == 0:
+                continue
+            if n_nan == param.numel():
+                missing.append(name)
+            elif not any(p in name for p in _PARTIAL_OK):
+                truncated.append((name, n_nan, param.numel()))
 
-        per_layer: dict[str, int] = {}
-        for name in pulled:
-            parts = name.split(".")
-            key = f"layer{parts[1]}" if parts[0] == "layers" and len(parts) > 1 else "top"
-            per_layer[key] = per_layer.get(key, 0) + 1
-        summary = " ".join(f"{k}={v}" for k, v in sorted(per_layer.items()))
-        _log(f"load: pulled={len(pulled)} loaded={len(loaded)} unconsumed={len(unconsumed)}")
-        _log(f"load per-layer: {summary}")
-        # NOTE: `pulled` are checkpoint names, `loaded` are model names, so the
-        # two namespaces are not directly comparable yet. The comparison needs
-        # `handler`-style mapping (todo: fold `hf_to_vllm_mapper` + expert
-        # mapping into a per-layer parity check). Until then this is a
-        # diagnostic, not a gate.
-        if unconsumed:
-            _log(
-                "load: namespaces differ (checkpoint vs model), "
-                f"e.g. pulled={pulled[0]!r} loaded_sample={sorted(loaded)[0]!r}"
+        _log(
+            f"load: params={len(poisoned)} "
+            f"missing={len(missing)} truncated={len(truncated)}"
+        )
+        for name, n_nan, total in truncated[:8]:
+            _log(f"load TRUNCATED {name}: {total - n_nan}/{total} written")
+        for name in missing[:8]:
+            _log(f"load MISSING   {name}")
+        if missing or truncated:
+            raise RuntimeError(
+                "ERNIE strict load failed: "
+                f"{len(missing)} params without source, "
+                f"{len(truncated)} truncated (see [ernie-compat] load lines)"
             )
         return loaded
 
     load_weights._ernie_strict = True
     cls.load_weights = load_weights
-    _log("load -> strict (unconsumed tensors are fatal)")
+    _log("load -> strict (NaN-poison check: missing/truncated params are fatal)")
 
 
 # --------------------------------------------------------------------------- #
