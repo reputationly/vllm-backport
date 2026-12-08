@@ -21,11 +21,15 @@ What it changes (all in `ernie_compat`, plugin sources untouched):
 from __future__ import annotations
 
 import dataclasses
+import os
 import traceback
 
 import torch
 
 _APPLIED = False
+
+# DSA layers built so far, used by the post-load sink verification.
+_DSA_LAYERS: list[object] = []
 
 # kv_lora_rank (512) + qk_rope_head_dim (64): the sparse-MLA row width.
 DSA_KV_HEAD_SIZE = 576
@@ -69,14 +73,17 @@ def _patch_config_layer_types() -> None:
 
 
 def _fill_layer_types(cfg) -> None:
-    ratios = list(getattr(cfg, "compress_ratios", None) or [])
+    ratios = [int(r) for r in (getattr(cfg, "compress_ratios", None) or [])]
     if not ratios:
         return
-    types = []
-    for r in ratios:
-        types.append("heavily_compressed_attention" if int(r) > 0 else "indexed_attention")
-    cfg.layer_types = types
-    cfg.compress_rates = {"heavily_compressed_attention": 128, "indexed_attention": 0}
+    hca_rates = {r for r in ratios if r > 0}
+    if len(hca_rates) > 1:
+        raise RuntimeError(f"ERNIE compress_ratios mixes HCA rates: {sorted(hca_rates)}")
+    hca_rate = hca_rates.pop() if hca_rates else None
+    cfg.layer_types = [
+        "heavily_compressed_attention" if r > 0 else "indexed_attention" for r in ratios
+    ]
+    cfg.compress_rates = {"heavily_compressed_attention": hca_rate, "indexed_attention": 0}
 
 
 # --------------------------------------------------------------------------- #
@@ -151,10 +158,9 @@ def _patch_mhc() -> None:
     modules.append(PM)
     for mod_name in ("vllm_ernie.models.ernie5_5.nvidia.model",
                      "vllm_ernie.models.ernie5_5.nvidia.dspark"):
-        try:
-            modules.append(__import__(mod_name, fromlist=["_"]))
-        except Exception:  # noqa: BLE001 - optional module
-            continue
+        import importlib
+
+        modules.append(importlib.import_module(mod_name))
 
     rebound = 0
     for name in names:
@@ -183,7 +189,11 @@ def _patch_dsa() -> None:
             if sinks is None:
                 raise RuntimeError("ERNIE DSA requires attention sinks")
             super().__init__(*args, sinks=sinks, **kwargs)
-            _log(f"impl created: sinks numel={sinks.numel()} dtype={sinks.dtype}")
+            _log(
+                f"impl id={id(self)} created sinks={sinks.numel()} "
+                f"dtype={sinks.dtype} in_dict={'sinks' in self.__dict__} "
+                f"in_params={'sinks' in getattr(self, '_parameters', {})}"
+            )
 
     class Ernie5_5TritonMLASparseBackend(TritonMLASparseBackend):
         @staticmethod
@@ -302,21 +312,17 @@ def _patch_kv_spec() -> None:
 # 3b. Strict loading: every checkpoint tensor must be consumed
 # --------------------------------------------------------------------------- #
 def _patch_strict_load() -> None:
-    """Prove every parameter was actually written by the checkpoint.
+    """Prove both directions of the load, and that the sink survived it.
 
-    Name-set comparison cannot do this: the plugin's loader reports model-side
-    names, some of which are derived (`lm_head.multimax_ranges`), while the
-    checkpoint side uses the HF names. Instead, poison every floating-point
-    parameter with NaN before loading and look for survivors afterwards:
-
-    * a fully-NaN parameter had **no source** in the checkpoint (the failure the
-      old `patch_loader` hid, e.g. the DSA weights);
-    * a partially-NaN parameter was **truncated** (the loader copied fewer
-      elements than the parameter holds, e.g. the `wo_b` / `o_gate` case in
-      `dsa-audit-findings.md`).
-
-    Known intentional partial writes are reported but not fatal: `attn_sink`
-    (HCA pads past the local heads) and the `hc_*_scale` shard slice.
+    * wrap every parameter's `weight_loader` and count the elements it writes:
+      zero calls = the checkpoint tensor had no destination, fewer elements than
+      `numel()` = truncation. Covers int8/int32 params (`experts_int8` in M4),
+      which NaN poisoning cannot.
+    * count iterator tensors vs loader invocations so a silently dropped
+      checkpoint tensor (the old `indexer.*` failure) shows up.
+    * float params are also NaN-poisoned; the poisoning is undone afterwards so
+      no NaN stays in the allowlisted partial writers (HCA `attn_sink` padding,
+      `hc_*_scale` shards).
     """
     import vllm_ernie.models.ernie5_5.nvidia.model as M
 
@@ -325,49 +331,137 @@ def _patch_strict_load() -> None:
     if getattr(orig, "_ernie_strict", False):
         return
 
-    _PARTIAL_OK = ("attn_sink", "hc_attn_scale", "hc_ffn_scale", "hc_res_scale")
+    _PARTIAL_OK = ("hc_attn_scale", "hc_ffn_scale", "hc_res_scale")
+
+    def _is_partial_writer(name: str) -> bool:
+        """HCA pads `attn_sink` past the local heads; the hc scales take a shard."""
+        if any(p in name for p in _PARTIAL_OK):
+            return True
+        if name.endswith("attn_sink") and ".attn." in name:
+            return True
+        # The plugin writes these with a direct `param.data[...].copy_()`
+        # (per-head squeeze / per-EP rows), never through `weight_loader`.
+        return name.endswith("ffn.gate.weight")
 
     def load_weights(self, weights, *args, **kwargs):
-        poisoned: dict[str, int] = {}
+        counters: dict[str, list[int]] = {}
+        originals: dict[str, object] = {}
         for name, param in self.named_parameters():
+            loader = getattr(param, "weight_loader", None)
+            if loader is None:
+                continue
+            originals[name] = loader
+            counter = [0]
+            counters[name] = counter
+
+            def wrapper(
+                param, loaded_weight, *a, _loader=loader, _c=counter, **kw
+            ):
+                _c[0] += int(loaded_weight.numel())
+                return _loader(param, loaded_weight, *a, **kw)
+
+            param.weight_loader = wrapper
+
+        # Only the allowlisted partial writers need their pre-load value back, so
+        # only those are cloned: cloning every parameter would double the model
+        # on device and OOM.
+        backups: dict[str, torch.Tensor] = {}
+        for name, param in self.named_parameters():
+            if not param.is_floating_point():
+                continue
+            if _is_partial_writer(name):
+                backups[name] = param.data.clone()
+            param.data.fill_(float("nan"))
+
+        yielded: list[str] = []
+
+        def recording(iterable):
+            for name, tensor in iterable:
+                yielded.append(name)
+                yield name, tensor
+
+        loaded = orig(self, recording(weights), *args, **kwargs)
+
+        uncovered, truncated = [], []
+        for name, param in self.named_parameters():
+            if name not in originals:
+                continue
+            written = counters.get(name, [0])[0]
+            partial_ok = _is_partial_writer(name)
             if param.is_floating_point():
-                param.data.fill_(float("nan"))
-                poisoned[name] = param.numel()
+                # Float: NaN is authoritative, because some tensors are written
+                # with a direct copy_ that never reaches `weight_loader`.
+                n_nan = int(torch.isnan(param).sum().item())
+                if n_nan == param.numel():
+                    uncovered.append(name)
+                elif n_nan and not partial_ok:
+                    truncated.append((name, param.numel() - n_nan, param.numel()))
+                if n_nan and name in backups:
+                    param.data.copy_(backups[name])  # leave no NaN behind
+            else:
+                # Integer (int8 experts and their scales): count loader writes.
+                if written == 0:
+                    uncovered.append(name)
+                elif written < param.numel() and not partial_ok:
+                    truncated.append((name, written, param.numel()))
 
-        loaded = orig(self, weights, *args, **kwargs)
-
-        missing: list[str] = []
-        truncated: list[tuple[str, int, int]] = []
-        for name, param in self.named_parameters():
-            if name not in poisoned:
-                continue
-            n_nan = int(torch.isnan(param).sum().item())
-            if n_nan == 0:
-                continue
-            if n_nan == param.numel():
-                missing.append(name)
-            elif not any(p in name for p in _PARTIAL_OK):
-                truncated.append((name, n_nan, param.numel()))
-
+        per_layer: dict[str, int] = {}
+        for ckpt_name in yielded:
+            parts = ckpt_name.split(".")
+            key = "top"
+            for i, part in enumerate(parts[:-1]):
+                if part == "layers":
+                    key = f"layer{parts[i + 1]}"
+                    break
+            per_layer[key] = per_layer.get(key, 0) + 1
+        if os.getenv("ERNIE_DEBUG_LOAD") == "1":
+            sink_ckpt = [n for n in yielded if n.endswith("attn_sink")]
+            _log(f"debug: ckpt attn_sink tensors={len(sink_ckpt)} e.g. {sink_ckpt[:2]}")
+            for name, param in self.named_parameters():
+                if "layers.0.attn.attn_sink" in name or "layers.7.attn.attn_sink" in name:
+                    n_nan = int(torch.isnan(param).sum().item())
+                    _log(f"debug: {name} numel={param.numel()} nan={n_nan} "
+                         f"head={param.data.flatten()[:3].tolist()}")
         _log(
-            f"load: params={len(poisoned)} "
-            f"missing={len(missing)} truncated={len(truncated)}"
+            f"load: ckpt_tensors={len(yielded)} params={len(originals)} "
+            f"uncovered={len(uncovered)} truncated={len(truncated)} "
+           
         )
-        for name, n_nan, total in truncated[:8]:
-            _log(f"load TRUNCATED {name}: {total - n_nan}/{total} written")
-        for name in missing[:8]:
-            _log(f"load MISSING   {name}")
-        if missing or truncated:
+        _log("load per-layer ckpt tensors: " + " ".join(
+            f"{k}={v}" for k, v in sorted(per_layer.items())))
+        for name in uncovered[:8]:
+            _log(f"load UNCOVERED {name}")
+        for name, written, total in truncated[:8]:
+            _log(f"load TRUNCATED {name}: {written}/{total} elements")
+        if uncovered or truncated:
             raise RuntimeError(
                 "ERNIE strict load failed: "
-                f"{len(missing)} params without source, "
-                f"{len(truncated)} truncated (see [ernie-compat] load lines)"
+                f"{len(uncovered)} params with no checkpoint source, "
+                f"{len(truncated)} truncated"
             )
+        _verify_sinks()
         return loaded
 
     load_weights._ernie_strict = True
     cls.load_weights = load_weights
-    _log("load -> strict (NaN-poison check: missing/truncated params are fatal)")
+    _log("load -> strict (weight_loader coverage + NaN poison + sink identity)")
+
+
+def _verify_sinks() -> None:
+    """After loading: the impl must hold the loaded `attn_sink`, fp32, finite."""
+    for layer in _DSA_LAYERS:
+        impl = getattr(getattr(layer, "mla_attn", None), "impl", None)
+        sinks = getattr(impl, "sinks", None)
+        if sinks is None or sinks is not layer.attn_sink:
+            raise RuntimeError("ERNIE DSA sink is not the layer's attn_sink tensor")
+        if sinks.dtype != torch.float32:
+            raise RuntimeError(f"ERNIE DSA sink dtype {sinks.dtype} is not fp32")
+        if not torch.isfinite(sinks).all():
+            raise RuntimeError("ERNIE DSA sink has NaN/inf after loading")
+        _log(
+            f"dsa sink ok: numel={sinks.numel()} fp32 finite "
+            f"ptr={sinks.data_ptr()} == attn_sink {layer.attn_sink.data_ptr()}"
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -398,18 +492,16 @@ def _assert_bindings() -> None:
         orig(self, *args, **kwargs)
         impl = getattr(self.mla_attn, "impl", None)
         backend = self.mla_attn.attn_backend  # a class, not an instance
-        # `impl` is rebuilt inside MLAAttention.__init__, so `sinks` has to be
-        # re-injected before the forward can use it.
-        if getattr(impl, "sinks", None) is None:
-            impl.sinks = self.attn_sink
-            _log("dsa: re-injected sinks into the rebuilt impl")
         checks = [
             (getattr(backend, "__name__", "") == "Ernie5_5TritonMLASparseBackend",
              "backend class"),
             (type(impl).__name__ == "Ernie5_5TritonMLASparseImpl", "impl class"),
-            (getattr(self.mla_attn, "kv_cache_dtype", None) == "auto", "latent dtype bf16"),
-            (getattr(impl, "sinks", None) is not None, "sinks present"),
+            (getattr(self.mla_attn, "kv_cache_dtype", None) == "auto",
+             "latent dtype bf16"),
+            # No re-injection: the impl must have received the sink itself.
+            (getattr(impl, "sinks", None) is self.attn_sink, "sinks is attn_sink"),
         ]
+        _DSA_LAYERS.append(self)
         bad = [name for ok, name in checks if not ok]
         if bad:
             sinks = getattr(impl, "sinks", None)
@@ -422,18 +514,18 @@ def _assert_bindings() -> None:
             )
             raise RuntimeError(f"ERNIE DSA binding check failed: {bad}")
         sinks = getattr(impl, "sinks", None)
-        if sinks is None:
-            # `MLAAttention` rebuilds the impl during `__init__` (KV-spec
-            # canonicalization), and the rebuilt one does not see our `sinks`
-            # kwarg. Re-inject; the impl reads `self.sinks` in the forward.
-            impl.sinks = self.attn_sink
-            sinks = impl.sinks
-            _log("dsa: re-injected sinks into the rebuilt impl")
+        _log(
+            f"impl at layer end id={id(impl)} type={type(impl).__name__} "
+            f"sinks={None if sinks is None else 'tensor'} "
+            f"dict={sorted(impl.__dict__.keys())[:12]} "
+            f"params={sorted(getattr(impl, '_parameters', {}).keys())[:8]} "
+            f"mla_id={id(self.mla_attn)}"
+        )
         _log(
             f"dsa layer ok: impl={type(impl).__name__} heads={impl.num_heads} "
             f"head={impl.head_size} latent={self.mla_attn.kv_cache_dtype} "
             f"sinks={None if sinks is None else sinks.numel()} "
-            f"attrs={'sinks' in getattr(impl, '__dict__', {})}"
+            f"sinks_is_attn_sink={getattr(impl, 'sinks', None) is self.attn_sink}"
         )
 
     __init__._ernie_checked = True

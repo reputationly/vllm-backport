@@ -13,9 +13,9 @@
 | M0-4 混合 KV（两条路线） | ✅ 通过 | `evidence/M0-4-spec-level.md`、`evidence/M0-4-runtime.md` |
 | M0-6 2 节点 mp 冒烟 | ✅ 通过 | `evidence/M0-6-mp2node.md` |
 | M1 内核 sink（fork 分支） | ✅ 通过，69 测试 | fork 分支 `ernie55-dsa-sm80`，提交 `ce3bc9937f` |
-| M2 compat（DSA 绑定 + sink + 5 项断言） | ✅ 通过 | `evidence/M2-slice-bringup-log.md` |
-| M2 严格加载 | ✅ 通过（missing=0/truncated=0） | `evidence/M2-strict-load.md` + `ernie_ref/test_strict_load.py`（3 负对照） |
-| M3 参考实现与逐层对拍 | ⏳ 未开始 | — |
+| M2 compat（DSA 绑定 + sink + 断言） | 🟡 返工后单节点通过，**PP2 待复核** | `evidence/M2-rework-sink-and-load.md` |
+| M2 严格加载 | 🟡 双向覆盖通过（11050/0/0），**int8 专家路径待 M4 实测** | `evidence/M2-rework-sink-and-load.md` |
+| M3 参考实现与逐层对拍 | ⏳ 未开始（M2 关闭后开始） | — |
 | M4 全模型 4 节点 | ⏳ 未开始 | — |
 | M5 GPUStack 原生部署 | ⏳ 未开始 | — |
 
@@ -53,6 +53,19 @@
 5. **`api_server` 入口不处理 `--headless`**（两基座 `grep -c` 都是 0），mp 必须用 `vllm serve`；
    容器要 `--network host`。
 
+## 4b. M2 返工要点（2026-12-08）
+
+- **sink**：诊断显示 `id(impl)` 在构造与层结束完全一致、`impl.sinks is attn_sink` 成立，
+  说明没有"impl 被重建"；此前观测到的 `sinks=None` 来自更早一版 compat。**注入代码已删除**，
+  断言改为 identity。未复核项：2 节点 PP2。
+- **严格加载**：checkpoint→参数（张量数 + 逐层计数）与 参数→checkpoint（float 用 NaN 毒化、
+  int8 用 `weight_loader` 元素计数）双向；白名单限 HCA 的 `attn_sink` padding、`hc_*_scale`、
+  `ffn.gate.weight`；白名单参数载后恢复原值，不留 NaN。
+- **`enable_jit_warmup=false` 不能去掉**：util 0.85/0.80/0.70 三次都在载权重阶段 OOM
+  （需额外 1 GiB），E8 前必须在 M4 拓扑上重测。
+- **路线选择**：M4/M5 用**路线 A**（`--kv-cache-dtype-skip-layers 7,14,21,28,35,42`），
+  路线 B 仅作备选；启动时若 block_size 被 Phase 3 改动应直接报错。
+
 ## 5. 复现步骤
 
 ```bash
@@ -73,5 +86,8 @@ vllm serve /root/Models/ERNIE-5.5-Slice8 --trust-remote-code --dtype bfloat16 \
 ## 6. 下一步
 
 1. **M3**：`ernie_ref/` 写 fp32 参考实现（MLA + indexer + sink + VHA + gate），与 vLLM 输出逐层对拍
-2. **M4**：全模型 4 节点（16 卡，TP4×PP4，`experts_int8`），E8 性能门槛（含 32K TTFT ≤ 老镜像×1.25）
-3. **M5**：GPUStack 原生部署（路线 B）+ 浸泡
+2. **M4**：全模型，`experts_int8`，E8 性能门槛（含 32K TTFT ≤ 老镜像×1.25）。
+   ⚠️ **拓扑必须与老基线一致**：`serve_int8_pp5.sh` 是 TP4×PP5（20 卡）、max-model-len 64K，
+   因此 T4a 对拍与 E8 对比都要在 PP5/64K 上做（或两边统一改 PP4 重测）；
+   1M 上下文能否放下要用 M4 实测的**每 token KV 字节数**推算，不得从切片外推。
+3. **M5**：GPUStack 原生部署（**路线 A**）+ 浸泡
