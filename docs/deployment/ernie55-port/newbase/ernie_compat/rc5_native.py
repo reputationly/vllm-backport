@@ -652,6 +652,107 @@ def _verify_sinks() -> None:
 
 
 # --------------------------------------------------------------------------- #
+# 3c. Fault injection for the M3-e negative controls
+# --------------------------------------------------------------------------- #
+def _patch_faults() -> None:
+    """Apply the defect named by `ERNIE_FAULT`, for the M3-e negative controls.
+
+    Each control must move the token logprobs measurably; a control that changes
+    nothing means the corresponding feature is not actually in the path.
+    """
+    fault = os.getenv("ERNIE_FAULT", "")
+    if not fault:
+        return
+    import vllm_ernie.models.ernie5_5.nvidia.attention as A
+    import vllm_ernie.models.ernie5_5.nvidia.model as M
+
+    def sinks_off(layer) -> None:
+        impl = getattr(getattr(layer, "mla_attn", None), "impl", None)
+        if getattr(impl, "sinks", None) is not None:
+            with torch.no_grad():
+                impl.sinks.fill_(float("-inf"))
+
+    def vha_identity(layer) -> None:
+        layer.vha.forward = lambda o: o
+
+    def gate_open(layer) -> None:
+        module = layer.o_gate
+
+        def forward(x, *a, **kw):
+            out = torch.full(
+                (x.shape[0], module.output_size),
+                20.0,
+                dtype=x.dtype,
+                device=x.device,
+            )
+            return out, None
+
+        module.forward = forward
+
+    def dsa_zero(layer) -> None:
+        def forward(positions, hidden_states, llama_4_scaling=None):
+            return torch.zeros_like(hidden_states)
+
+        layer.forward = forward
+
+    def indexer_off(layer) -> None:
+        inner = layer.indexer
+        orig = inner.forward
+
+        window = 128
+
+        def forward(hidden_states, qr, positions):
+            out = orig(hidden_states, qr, positions)
+            rows = inner.indexer_op.topk_indices_buffer[: hidden_states.shape[0]]
+            # Zero the indexer's own picks; only the sliding-window tail survives.
+            rows[:, :-int(window)] = -1
+            return out
+
+        inner.forward = forward
+
+    dsa_hooks = {
+        "sink_off": sinks_off,
+        "dsa_skip": dsa_zero,
+        "vha_off": vha_identity,
+        "gate_off": gate_open,
+        "indexer_off": indexer_off,
+    }
+    hook = dsa_hooks.get(fault)
+    if hook is None:
+        _log(f"unknown ERNIE_FAULT={fault!r}")
+        return
+
+    orig_dsa = M.Ernie5_5DSAAttention.__init__
+
+    def dsa_init(self, *a, **kw):
+        orig_dsa(self, *a, **kw)
+        hook(self)
+        if fault == "sink_off":
+            # HCA layers carry their own sink; disable those too.
+            for module in self.__class__.__mro__:
+                pass
+
+    M.Ernie5_5DSAAttention.__init__ = dsa_init
+
+    if fault in ("sink_off", "vha_off", "gate_off"):
+        hca_cls = A.select_ernie5_5_hca_cls("fp8")
+        orig_hca = hca_cls.__init__
+
+        def hca_init(self, *a, **kw):
+            orig_hca(self, *a, **kw)
+            if fault == "sink_off":
+                with torch.no_grad():
+                    self.attn_sink.fill_(float("-inf"))
+            elif fault == "vha_off":
+                vha_identity(self)
+            elif fault == "gate_off":
+                gate_open(self)
+
+        hca_cls.__init__ = hca_init
+    _log(f"fault injected: {fault}")
+
+
+# --------------------------------------------------------------------------- #
 # 4. Post-construction assertions for every DSA layer
 # --------------------------------------------------------------------------- #
 def _sinks_match(sinks, attn_sink) -> bool:
@@ -729,7 +830,7 @@ def apply() -> None:
         return
     for fn in (_patch_config_layer_types, _patch_block_size_guard, _patch_hca,
                _patch_mhc, _patch_dsa, _patch_dtype_route, _patch_kv_spec,
-               _patch_strict_load, _assert_bindings):
+               _patch_strict_load, _patch_faults, _assert_bindings):
         try:
             fn()
         except Exception:
