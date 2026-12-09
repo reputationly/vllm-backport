@@ -14,7 +14,7 @@ cp "$ROOT/vllm/v1/attention/ops/triton_mla_sparse_kernel.py" \
    "$ROOT/docs/deployment/ernie55-port/mtp_validation.py" \
    "$HERE/hook_rc5.py" "$P/"
 (cd "$P" && sha256sum * > SHA256SUMS && cat SHA256SUMS)
-docker build -t "$TAG" "$HERE"
+docker build --provenance=false --sbom=false -t "$TAG" "$HERE"
 docker run --rm --gpus all --entrypoint python3 "$TAG" -c \
   "import vllm.plugins as p; p.load_general_plugins(); \
 from vllm.v1.attention.ops import triton_mla_sparse_kernel as k; import inspect; \
