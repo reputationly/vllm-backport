@@ -1,5 +1,7 @@
 # M5：GPUStack 原生部署 + 浸泡（2026-12-09）
 
+> **2026-12-09 更正**：下文"5 台 worker `gpu_devices` 为空"是读错了字段（顶层而非 `status.gpu_devices`，实际各 4 卡）。部署失败的真实原因是注册错误，见 `P1-recheck-20261209.md` §4。
+
 ## 1. 先解决一个前提：GPUStack 不会替我们装 compat 层
 
 GPUStack 直接用镜像拉起 `vllm serve`，**不会**执行我们的 `install_slice.sh`。
