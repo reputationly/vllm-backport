@@ -96,6 +96,16 @@ KV 容量 435,852 tokens，chat 可服务。逐层数值对拍（M3）与 N1–N
 indexer 本就不参与，已准备 546 token prompt）；`gate_off` 用了不存在的 `module.output_size`（已修）。
 harness 目前每个控制需重建容器 + 约 12 分钟启动。
 
+## 4d. 长上下文 M3（进行中，4K 档已完成）
+
+| 项 | 4K 档结果 |
+|---|---|
+| RoPE 配对 | **indexer 用半拆分、主干 attention 用交错**（我此前混用，是 0.52 的根因）|
+| indexer top-k vs fp32 | Jaccard 0.5175 → **0.7525**（quantized+window）；分歧项在参考里 mean_rank=2434（切点 2048）|
+| DSA 输出 cos（参考用 dump 的 top-k） | per-token **min 0.999999**（PASS）；|out|>0.5 元素 ≤2 bf16 ULP |
+| 负对照（参考用 **baseline** 选择，`kernel_cross.py`） | sink −inf **0.467**、随机 top-k **0.498**、关 indexer **0.135**，全部 **FAIL** ✓ |
+| 判据建议 | 以输出级 cos≥0.999 为主判据（已被负对照验证）；Jaccard 作记录项（需评审确认）|
+
 ## 5. 复现步骤
 
 ```bash

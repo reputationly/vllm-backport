@@ -829,7 +829,31 @@ def _patch_faults() -> None:
 
         inner.forward = forward
 
+    def random_topk(layer) -> None:
+        """Replace the indexer's selection with random slots, keeping the plumbing.
+
+        A correct implementation must fail the output gate under this: the attention
+        output cannot match the fp32 reference if the selected positions are random.
+        """
+        indexer = getattr(layer, "indexer", None)
+        if indexer is None:
+            return
+        orig = indexer.forward
+
+        def forward(hidden_states, qr, positions):
+            out = orig(hidden_states, qr, positions)
+            T = hidden_states.shape[0]
+            buf = indexer.indexer_op.topk_indices_buffer[:T]
+            gen = torch.Generator(device=buf.device).manual_seed(1234)
+            rand = torch.randint(0, T, buf.shape, generator=gen, device=buf.device,
+                                 dtype=buf.dtype)
+            buf.copy_(rand)
+            return out
+
+        indexer.forward = forward
+
     dsa_hooks = {
+        "random_topk": random_topk,
         "sink_off": sinks_off,
         "dsa_skip": dsa_zero,
         "vha_off": vha_identity,
