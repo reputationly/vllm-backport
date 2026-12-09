@@ -118,8 +118,11 @@ def needle_test(ip, port, length_tokens, depth, seed):
 
 def ppl_test(ip, port):
     doc = (FILLER.strip() + " ") * 400
-    out = post(ip, port, {"model": MODEL, "prompt": doc, "max_tokens": 1,
-                          "temperature": 0, "echo": True, "logprobs": 1})
+    try:
+        out = post(ip, port, {"model": MODEL, "prompt": doc, "max_tokens": 1,
+                              "temperature": 0, "echo": True, "logprobs": 1})
+    except urllib.error.HTTPError as exc:
+        return float("nan"), f"HTTP {exc.code}"
     lps = [x for x in out["choices"][0]["logprobs"]["token_logprobs"] if x is not None]
     mean_lp = sum(lps) / max(len(lps), 1)
     return math.exp(-mean_lp), len(lps)
@@ -166,7 +169,11 @@ def _needle_section(args, result):
     rows = []
     for length in (8_000, 32_000, min(60_000, args.maxlen)):
         for depth in (0.1, 0.5, 0.9):
-            ok, detail = needle_test(args.ip, args.port, length, depth, seed=length + int(depth * 10))
+            try:
+                ok, detail = needle_test(args.ip, args.port, length, depth,
+                                         seed=length + int(depth * 10))
+            except Exception as exc:  # noqa: BLE001 - keep going on server errors
+                ok, detail = None, f"{type(exc).__name__}: HTTP 500"
             rows.append({"len": length, "depth": depth, "ok": ok, "detail": detail})
             print(f"  len~{length:6d} depth={depth:.1f} -> {ok} {'' if ok else detail}", flush=True)
     result["needle"] = rows
