@@ -16,6 +16,7 @@ import math
 import random
 import urllib.error
 import urllib.request
+import uuid
 
 FILLER = (
     "The valley was quiet that morning, and the river ran slowly past the old mill. "
@@ -98,7 +99,10 @@ def needle_test(ip, port, length_tokens, depth, seed):
     pos = int(sentences * depth)
     parts = [FILLER] * sentences
     parts[pos] = NEEDLE.format(code=code) + " "
-    prompt = "".join(parts) + "\nWhat is the secret access code for the northern gate?"
+    # A unique nonce at the *front* makes the whole prefix distinct, so prefix
+    # caching cannot replay an earlier prefill (which produced empty answers).
+    nonce = f"[session {uuid.uuid4()}] "
+    prompt = nonce + "".join(parts) + "\nWhat is the secret access code for the northern gate?"
     try:
         out = post(ip, port, {"model": MODEL, "prompt": prompt, "max_tokens": 96, "temperature": 0})
     except urllib.error.HTTPError as exc:
