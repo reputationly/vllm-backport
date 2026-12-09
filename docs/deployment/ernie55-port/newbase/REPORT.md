@@ -139,11 +139,22 @@ harness 目前每个控制需重建容器 + 约 12 分钟启动。
 | 1 | 长上下文 M3（8K/32K/128K） | 🟡 **4K 通过，高档位未完成** | 4K：DSA 输出 cos min **0.999999**、\|out\|>0.5 元素 ≤2 bf16 ULP；三个负对照（去 sink / 随机 top-k / 关 indexer）**全部让门槛失败**（0.467 / 0.498 / 0.135）。indexer 选择级 Jaccard 0.7525（分歧集中在切点附近，mean_rank 2434 vs 切点 2048）。8K+ 卡在 KV 行映射（4K 新格式通过、14K 全 token 均匀失败）| `M3-longctx-4k.md`、`M3-longctx-controls.md`、`M3-longctx-status.md` |
 | 2a | 质量 A/B | ✅ **已出结论** | PPL **1.0127 vs 1.5001**；QA **48/51 vs 45/51**；needle 8K **3/3 vs 0/3**（老镜像是**编造**码 `7391-2048`/`Frostgate`/`[REDACTED]`）；32K 1/3 vs 0/3；60K 双方均不可用 | `AB-quality.md` |
 | 2b | E8 性能 A/B | ✅ **门槛通过** | 32K c=1：TTFT **1.17×**、TPOT **0.82×**（门槛 ≤1.25×）；2K 与 32K 单流 TPOT 均优于老镜像（0.84/0.82）| `AB-e8.md` |
-| 3 | M5 GPUStack + 浸泡 | 🟡 **镜像与 payload 就绪；注册被权限挡住；浸泡进行中** | 烘入 compat 的 `ernie55-sm80:gpu-stack` 已验证（内核 sha `ae34fb617a94`）；`POST /v2/models` → 403（集群 MaaS owner=92 与 worker token 组织不一致），需管理员执行；2h 浸泡脚本稳定运行、暂无失败 | `M5-gpustack.md`、`soak.py`、`soak_report.py` |
+| 3 | M5 GPUStack + 浸泡 | 🟡 **注册成功(id=110)、浸泡 88 条 0 失败；但部署无法落在我们的 5 台（GPUStack 视图里这些 worker 的 GPU 数为 0）** | 烘入 compat 的 `ernie55-sm80:gpu-stack` 已验证（内核 sha `ae34fb617a94`）；`POST /v2/models` → 403（集群 MaaS owner=92 与 worker token 组织不一致），需管理员执行；2h 浸泡脚本稳定运行、暂无失败 | `M5-gpustack.md`、`soak.py`、`soak_report.py` |
 | 4 | 文档一致 | ✅ | 本节 + HANDOFF「长任务怎么起」四条硬经验 | — |
 
 **口径提醒**：E8 对比是新基座 20 卡（PP5）对老镜像 16 卡（PP4），未做同卡数归一化；
 质量对比不受拓扑影响（同权重、同量化）。
+
+**M5 的准确状态**：
+
+- ✅ 烘入 compat 的镜像 `ernie55-sm80:gpu-stack` 构建并验证（内核 sha `ae34fb617a94`），已分发到 5 台 worker；
+- ✅ 用管理员 key 通过 **API** 注册模型成功（id=110，未手插 DB）；
+- ✅ 触发部署（replicas 0→1），实例 2158 进入 `starting`；
+- ⛔ 但 GPUStack 把这台实例调度到 `newapi-A100-0057` 等**既无镜像也无模型目录**的节点；
+  改成钉住我们的 5 台后发现 **GPUStack 的 worker 视图里这 5 台的 `gpu_devices` 均为 0**
+  （标签 `llm=1` 存在，GPU 检测为空）——**平台侧没有识别到这些节点的 GPU**，因此无法在其上调度 GPU 负载。
+  这需要平台/运维侧排查 worker 的 GPU 检测，不是本次部署参数能绕过的。
+- 🟡 浸泡：**88 条请求、0 失败**、延迟无退化、显存 +0.8%；但**只跑了 1h31m 而非 2h**（为腾卡做 GPUStack 部署而提前停止）。
 
 ## 5. 复现步骤
 

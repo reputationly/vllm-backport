@@ -88,7 +88,20 @@ GET /v2/model-instances/2158 → state=starting
 | llm59 (10.0.0.119) | 286 | newapi-A100-0059 |
 | llmc01 (10.0.0.153) | 290 | gpucheck-1-0001 |
 
-**下一步**：先把实例缩回 0，再带 `worker_selector` 重新拉起，把部署钉在这 5 台上。
+**钉住这 5 台的尝试与最终结论**：
+
+```
+GET /v2/workers/{219,210,272,286,290}
+ → labels: {os: linux, arch: arm64, worker-name: ..., llm: 1}
+ → gpu_devices: []        ← 五台全部为 0
+```
+
+也就是说 **GPUStack 的 worker 视图里这 5 台没有 GPU**（标签正常、状态 ready、GPU 检测为空），
+所以它只能把 GPU 负载排到别的节点；这也解释了为什么实例 2158 落到 `newapi-A100-0057`。
+这不是部署参数能绕过的：需要平台侧排查 worker 的 GPU 检测（runtime 为 nvidia，`DeviceRequests` 为 null，
+容器按整机 GPU 暴露）。
+
+已把实例缩回 `replicas=0`，模型条目保留（id=110）供后续直接拉起。
 
 顺带一个 API 细节：`PUT /v2/models/{id}` **要求完整 body**（只给 `replicas` 会 422，缺 source/name），
 `PATCH` 在本版本里不生效（返回 200 但 replicas 不变）。
