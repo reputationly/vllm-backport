@@ -54,6 +54,12 @@ def main() -> None:
 
     d = torch.load(args.dump, map_location="cpu")
     q, topk, sinks, scale = d["q"], d["topk"], d["sinks"], d["scale"]
+    if "kv_num_rows" in d:
+        # A dump whose selection reaches past the flat view is unusable: it means
+        # the recorded view and the kernel's view used different block strides.
+        bad = d["topk_max"] >= d["kv_num_rows"]
+        print(f"view check: num_rows={d['kv_num_rows']} topk range="
+              f"[{d['topk_min']}, {d['topk_max']}] -> {'BROKEN' if bad else 'ok'}")
     kv_rows = d.get("kv_rows")
     if kv_rows is None:
         # New dump form: only the touched rows plus their slot ids.

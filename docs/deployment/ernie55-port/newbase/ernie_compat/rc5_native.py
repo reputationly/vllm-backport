@@ -711,6 +711,13 @@ def _install_dump_hook(layer) -> None:
                     "kv_unique_idx": torch.unique(
                         topk_indices_global[topk_indices_global >= 0]
                     ).detach().cpu(),
+                    # Diagnostics for the long-context mismatch: the flat view's
+                    # row count and the selection's index range must be consistent,
+                    # and the gap between indices of consecutive tokens reveals the
+                    # packed-page stride the kernel is using.
+                    "kv_num_rows": int(kv_rows.shape[0]),
+                    "topk_max": int(topk_indices_global.max()),
+                    "topk_min": int(topk_indices_global[topk_indices_global >= 0].min()),
                     "topk": topk_indices_global.detach().cpu(),
                     "sinks": (
                         None
