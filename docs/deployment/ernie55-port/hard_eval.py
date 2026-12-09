@@ -1,7 +1,12 @@
 """Discriminative eval: 8 multi-step word problems + 4 strict-format tasks."""
-import json, re, time, requests
+import json
+import os
+import re
+import time
 
-PROD = ("http://10.0.0.203", "minimax-m3.1-flash", "REDACTED_GPUStack_KEY_REVOKED")
+import requests
+
+PROD = ("http://10.0.0.203", "minimax-m3.1-flash", os.environ["GPUSTACK_API_KEY"])
 LOCAL = ("http://127.0.0.1:19050", "/models/Models/ERNIE-5.5-Flash-Base-BF16", None)
 FEWSHOT = """Question: What is 12 * 12?
 Answer: 144

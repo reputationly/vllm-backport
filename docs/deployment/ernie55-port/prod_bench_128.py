@@ -1,10 +1,11 @@
 """与 ERNIE 完全相同的测试条件：128-token 输出窗口，512K/1M 冷请求 + 短上下文性能。"""
-import json, time, urllib.request, importlib.util, concurrent.futures as cf
+import json
+import os, time, urllib.request, importlib.util, concurrent.futures as cf
 spec = importlib.util.spec_from_file_location("lb", "/tmp/longctx_bench.py")
 lb = importlib.util.module_from_spec(spec); spec.loader.exec_module(lb)
 
 BASE = "http://10.0.0.203"; MODEL = "minimax-m3.1-flash"
-KEY = "REDACTED_GPUStack_KEY_REVOKED"
+KEY = os.environ["GPUSTACK_API_KEY"]
 
 def call(prompt, max_tokens):
     body = {"model": MODEL, "prompt": prompt, "max_tokens": max_tokens, "temperature": 0.0,

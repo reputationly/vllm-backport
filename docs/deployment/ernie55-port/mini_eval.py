@@ -1,10 +1,11 @@
 """24-item objective mini-eval: minimax (chat) vs ERNIE Base (few-shot completions)."""
 import json
+import os
 import re
 import time
 import requests
 
-PROD = ("http://10.0.0.203", "minimax-m3.1-flash", "REDACTED_GPUStack_KEY_REVOKED")
+PROD = ("http://10.0.0.203", "minimax-m3.1-flash", os.environ["GPUSTACK_API_KEY"])
 LOCAL = ("http://127.0.0.1:19050", "/models/Models/ERNIE-5.5-Flash-Base-BF16", None)
 
 # (question, list of acceptable answer strings, kind)
