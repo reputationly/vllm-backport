@@ -46,7 +46,27 @@ docker run --rm --entrypoint bash ernie55-sm80:gpu-stack -c \
 }
 ```
 
-## 3. 注册被权限挡住（已确认是权限边界，不是配置错误）
+## 3. 注册成功（管理员 key）
+
+用管理员 key 复核：
+
+```
+GET /v2/users/me → {"username":"admin","is_admin":true,"id":1}
+```
+
+注册结果：
+
+```
+POST /v2/models → created id=110 name=ernie55-sm80 replicas=0
+```
+
+`replicas=0` 是有意为之：注册时 20 张卡正被 2 小时浸泡占用，先只建条目（**未手插 DB**，
+全部走 API）。部署（`replicas: 0 → 1`）等浸泡结束再做。
+
+镜像已分发到 5 台 worker（`docker save | zstd -3` → 9.64 GB 落 NFS → 四台 `docker load`，
+`docker images` 五台全部命中），因此 GPUStack 调度时不需要从 registry 拉取。
+
+## 3a. 早前用 worker token 的失败记录（保留作参考）
 
 把失败原因查清楚了：
 
