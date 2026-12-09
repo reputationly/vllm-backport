@@ -53,12 +53,14 @@ def one(ip: str, port: int, prompt_tokens: int, out_tokens: int = 64) -> dict:
 
 
 def gpu_mem(node: str) -> str:
-    out = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", node,
-         "nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits"],
-        capture_output=True, text=True,
-    ).stdout.strip().replace("\n", "/")
-    return out
+    # Runs on the node itself: an `ssh <self>` here would block on host-key or
+    # network policy and stall the whole loop (it did, on the first attempt).
+    cmd = ("nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits"
+           if not node or node in ("localhost", "self")
+           else f"ssh -o BatchMode=yes {node} nvidia-smi --query-gpu=memory.used "
+                "--format=csv,noheader,nounits")
+    out = subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout
+    return out.strip().replace("\n", "/")
 
 
 def main() -> None:

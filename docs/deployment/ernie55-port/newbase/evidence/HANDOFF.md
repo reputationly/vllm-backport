@@ -42,6 +42,14 @@ HCA(fp8) 与 DSA(bf16) 混合 KV 共存，KV 435,852 tokens，chat 可服务；
 6. **write 失败会静默丢编辑**：`python3 - <<PY` 里中途 assert 失败时整份改动都不落盘——改完必须回读校验。
 7. 安装 payload 必须**逐个 sha256 校验**（曾出现某节点漏装 kernel，导致 sink 静默失效）。
 
+## 长任务怎么起（血泪）
+
+- `nohup ... &` 或 `nohup setsid ... &` 从 ssh 会话里起的进程**不保证存活**（本项目实测被回收两次）；
+  可靠做法是 `docker exec -d <ctr> bash -c "<cmd> > log 2>&1"`，容器还在进程就在；
+- 脚本里**不要 `ssh <本机>`**：自 ssh 会等 host-key/网络策略，把循环挂死（浸泡脚本第一版就这么挂的）；
+- `docker cp` 到**已存在的符号链接**会静默写穿（`/proc/self/fd/0` 那次），换文件名或先 `rm -f`；
+- mp 多机起服务时**所有 rank 必须秒级内一起起**，否则 601 s 内凑不齐 client。
+
 ## 脚本清单
 
 | 脚本 | 用途 |
