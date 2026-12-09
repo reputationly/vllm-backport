@@ -1,5 +1,6 @@
 import json, statistics, threading, time, urllib.request, uuid
-HOST="10.0.0.229"; PORT=19860
+import os, sys
+HOST=os.getenv("E8_HOST","10.0.0.229"); PORT=int(os.getenv("E8_PORT","19860"))
 def one(prompt_tokens, out=64, res=None):
     word="The quick brown fox jumps over the lazy dog. "
     # Unique prefix per request so prefix caching cannot shortcut the prefill.
@@ -24,6 +25,8 @@ def run(prompt_tokens, conc):
     ttfts=[r[0] for r in res]; tpots=[r[1] for r in res if r[1]==r[1]]
     print(f"c={conc:2d} prompt~{prompt_tokens:6d}  n={len(res)}  TTFT_mean={statistics.mean(ttfts):7.3f}s "
           f"max={max(ttfts):7.3f}s  TPOT_mean={statistics.mean(tpots)*1000:6.1f}ms", flush=True)
+import os
 for conc in (1, 8):
     for pt in (2048, 32768):
         run(pt, conc)
+print("tag:", os.getenv("E8_TAG", "unnamed"), flush=True)
