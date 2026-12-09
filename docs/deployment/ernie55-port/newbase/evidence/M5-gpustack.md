@@ -66,6 +66,33 @@ POST /v2/models → created id=110 name=ernie55-sm80 replicas=0
 镜像已分发到 5 台 worker（`docker save | zstd -3` → 9.64 GB 落 NFS → 四台 `docker load`，
 `docker images` 五台全部命中），因此 GPUStack 调度时不需要从 registry 拉取。
 
+## 3b. 部署触发成功，但被调度到了无关节点
+
+```
+PUT /v2/models/110 (完整 body) → replicas 0 → 1
+GET /v2/model-instances/2158 → state=starting
+  worker = newapi-A100-0057 (id 284), gpu_indexes [0,1,2,3]
+  distributed_servers.subordinate_workers = gpucheck-1-0007 (10.0.0.2)
+```
+
+问题：我没设 `worker_selector`，GPUStack 在 **75 个 worker** 的池子里挑了两台
+**既没有我的镜像、也没有 `/root/Models/ERNIE-5.5-Flash-Preview-BF16`** 的节点，所以只会卡在 starting。
+
+我们那 5 台的 GPUStack worker 标识（供下一步 pin 用）：
+
+| 节点 | worker id | worker name |
+|---|---|---|
+| llm21 (10.0.0.229) | 219 | newapi-A100-0021 |
+| llm26 (10.0.0.218) | 210 | newapi-A100-0026 |
+| llm45 (10.0.0.138) | 272 | newapi-A100-0045 |
+| llm59 (10.0.0.119) | 286 | newapi-A100-0059 |
+| llmc01 (10.0.0.153) | 290 | gpucheck-1-0001 |
+
+**下一步**：先把实例缩回 0，再带 `worker_selector` 重新拉起，把部署钉在这 5 台上。
+
+顺带一个 API 细节：`PUT /v2/models/{id}` **要求完整 body**（只给 `replicas` 会 422，缺 source/name），
+`PATCH` 在本版本里不生效（返回 200 但 replicas 不变）。
+
 ## 3a. 早前用 worker token 的失败记录（保留作参考）
 
 把失败原因查清楚了：
