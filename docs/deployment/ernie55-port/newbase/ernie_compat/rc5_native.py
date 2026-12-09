@@ -653,6 +653,11 @@ def _install_dump_hook(layer) -> None:
         min_tokens = int(os.getenv("ERNIE_DUMP_MIN_TOKENS", "8"))
         if not torch.is_tensor(hidden_states) or hidden_states.shape[0] < min_tokens:
             return output
+        # A warm-up/profile batch also has >= min_tokens rows but all-zero
+        # positions; requiring a real long-context position keeps those out of
+        # the long-context capture (they polluted one run completely).
+        if not torch.is_tensor(positions) or int(positions.max()) < min_tokens:
+            return output
         torch.save(
             {
                 "hidden_states": hidden_states.detach().float().cpu(),
