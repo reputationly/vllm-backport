@@ -36,8 +36,18 @@ origin 全部 refs: 53 个与重写后一致 / 35 个仍是旧 SHA
 1. **GitHub 上的悬空对象**：force-push 之后旧提交仍可按 SHA 直接访问（`2ffbd9299f` 等），
    直到 GitHub GC 或由 GitHub Support 清除；要彻底消除需联系 GitHub Support 或重建仓库。
    因为 key 已吊销，实际风险已降为"无凭据价值"，但历史里的 `10.0.0.x` 拓扑仍可读。
-2. **fork**：远端 `backport = wtdcode/vllm-backport` 与本仓库同源，可能仍含旧历史；
-   不在本次操作范围内，需另行处理。
+2. **fork（已核实：不含该 key）**：远端 `backport = wtdcode/vllm-backport` 虽然同源，
+   但**从未包含**本次泄露内容。核查（匿名访问，141 个 refs）：
+
+   ```
+   git cat-file -t 2ffbd9299f              → 该提交不在 fork 中
+   git log --all -- docs/deployment/ernie55-port/sweep_prod.sh   → 0 个提交
+   git log --all -- docs/deployment/ernie55-port/hard_eval.py    → 0 个提交
+   git log --all -- '*ernie55*'                                  → 0 个提交
+   fork 的 master = d23f1e12b（"docker: bump LMCache …"），是另一条提交线
+   ```
+
+   结论：**fork 无需处理**。先前"可能仍含旧历史"的说法是未核实的推测，已撤回。
 3. **本地其它分支**：本克隆里除 `master` 外的分支仍指向旧历史（其中
    `minimax-m31-a100` 有 45 个未推送提交）。它们要迁到新历史需逐个 rebase：
    `git rebase --onto origin/<branch> <old-base> <branch>`；在此之前**不要直接 push**，
