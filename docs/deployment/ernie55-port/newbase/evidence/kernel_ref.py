@@ -49,6 +49,7 @@ def reference(
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump", default="/tmp/dump7/kernel.pt")
+    ap.add_argument("--no-sink", action="store_true")
     args = ap.parse_args()
 
     d = torch.load(args.dump, map_location="cpu")
@@ -67,6 +68,8 @@ def main() -> None:
           f"sinks={None if sinks is None else tuple(sinks.shape)} scale={scale:.6g}")
     print(f"valid indices per token: {float((topk >= 0).float().mean()):.3f}")
 
+    if args.no_sink:
+        sinks = None
     ref = reference(q, kv_rows, topk, sinks, scale)
     err = (ref - out).abs()
     rel = err.max().item() / max(out.abs().max().item(), 1e-6)
