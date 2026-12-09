@@ -1,0 +1,75 @@
+# M5：GPUStack 原生部署 + 浸泡（2026-12-09）
+
+## 1. 先解决一个前提：GPUStack 不会替我们装 compat 层
+
+GPUStack 直接用镜像拉起 `vllm serve`，**不会**执行我们的 `install_slice.sh`。
+所以必须把兼容层烘进镜像，否则注册出来的服务是"未打补丁的 vLLM"（就是 M2 里
+llm26 sink 静默失效那个坑）。
+
+已产出并验证：
+
+```
+Dockerfile.ernie55-sm80        # FROM rc5-20261207 + COPY payload + 烘入 compat/kernel/impl
+docker build -t ernie55-sm80:gpu-stack .
+# 验证
+docker run --rm --entrypoint bash ernie55-sm80:gpu-stack -c \
+  'python3 -c "import vllm_ernie.rc5_native as m; print(m.__file__)"'
+→ compat ok /usr/local/lib/python3.12/dist-packages/vllm_ernie/rc5_native.py
+   内核文件 sha256 前 12 位 = ae34fb617a94（我们打过 sink 的版本）
+```
+
+## 2. 注册 payload（照 m3.1 的写法，skip-layers 用空格分隔）
+
+已写进 `register_model.py`，关键字段：
+
+```json
+{
+  "name": "ernie55-sm80-gpu-stack",
+  "source": "local_path",
+  "local_path": "/root/Models/ERNIE-5.5-Flash-Preview-BF16",
+  "meta": {"max_model_len": 65536},
+  "replicas": 1,
+  "placement_strategy": "spread",
+  "distributed_inference_across_workers": true,
+  "backend": "vLLM",
+  "backend_version": "0.18.0-custom",
+  "image_name": "ernie55-sm80:gpu-stack",
+  "backend_parameters": [
+    "--trust-remote-code", "--dtype=bfloat16", "--quantization=experts_int8",
+    "--tensor-parallel-size=4", "--pipeline-parallel-size=5",
+    "--distributed-executor-backend=mp",
+    "--max-model-len=65536", "--block-size=256", "--kv-cache-dtype=fp8",
+    "--kv-cache-dtype-skip-layers", "7", "14", "21", "28", "35", "42",
+    "--gpu-memory-utilization=0.85"
+  ],
+  "restart_on_error": true
+}
+```
+
+## 3. 注册被权限挡住（需要平台侧动作）
+
+用 worker 的 token 调 `POST /v2/models`：
+
+```
+403 Forbidden: "The selected cluster does not belong to the current organization."
+```
+
+平台只有一个集群 `MaaS`（id=1，owner_principal_id=92），而 worker token 属于另一个组织，
+因此**我无法用现有凭据注册**。这一步需要集群管理员用其组织内的 token 执行
+（payload 已备好，一条 `curl` 即可），或把该 worker 组织加入集群。
+
+## 4. 浸泡（进行中）
+
+GPUStack 注册没走通，但**稳定性这条证据不依赖平台**，所以先对已验证的手工部署做 2 小时浸泡
+（同样的镜像内容、同样的参数）：
+
+- `soak.py`：每 60 s 发 2K prompt/64 token 请求，每 10 分钟发一次 32K；
+- 每条记录 TTFT、TPOT、GPU 显存占用；异常记 `error` 但不中断；
+- 结果写 `/root/soak.jsonl`，汇总待本轮之后补齐。
+
+## 结论（截至本轮）
+
+- ✅ 烘入 compat 的 GPUStack 可用镜像已产出并验证；
+- ✅ 注册 payload 已按 m3.1 形态写好（含空格分隔的 skip-layers）；
+- ⛔ 注册被组织/集群权限挡住，需要平台管理员操作；
+- 🟡 2 小时浸泡已启动，结果待收。
