@@ -23,11 +23,11 @@ PAYLOAD = [
     "mtp_validation.py", "triton_mla_sparse_kernel.py", "triton_mla_sparse.py",
     "install_slice.sh", "lc_req2.py",
 ]
-OUTDIR = "/tmp/dump_lc"
+OUTDIR = __import__('os').getenv('LC_OUTDIR', '/tmp/dump_lc')
 PORT = 19890
-MIN_TOKENS = 3000
-BATCH_TOKENS = 4096
-PROMPT_UNITS = 460  # ~3800 tokens; candidates > topk=2048 so the selection is real
+MIN_TOKENS = int(__import__('os').getenv('LC_MIN_TOKENS', '3000'))
+BATCH_TOKENS = int(__import__('os').getenv('LC_BATCH', '4096'))
+PROMPT_UNITS = int(__import__('os').getenv('LC_UNITS', '460'))  # ~3800 tokens; candidates > topk=2048 so the selection is real
 
 
 def sh(cmd: str, timeout: int = 600) -> subprocess.CompletedProcess:
@@ -77,7 +77,7 @@ def main() -> None:
         f"vllm serve /root/Models/ERNIE-5.5-Slice8 "
         f"--served-model-name slice8 --trust-remote-code --dtype bfloat16 "
         f"--tensor-parallel-size 4 --pipeline-parallel-size 1 --enforce-eager "
-        f"--distributed-executor-backend mp --max-model-len 16384 "
+        f"--distributed-executor-backend mp --max-model-len {__import__('os').getenv('LC_MAXLEN', '16384')} "
         f"--max-num-batched-tokens {BATCH_TOKENS} --block-size 256 "
         f"--kv-cache-dtype fp8 --kv-cache-dtype-skip-layers 7 "
         f"--gpu-memory-utilization 0.80 --host {ip} --port {PORT}"
@@ -125,7 +125,7 @@ def main() -> None:
     )
     print(f"[{tag}] dump: {probe.stdout.strip() or probe.stderr.strip()[:200]}", flush=True)
     sh("docker exec m4 pkill -9 -f vllm")
-    sh(f"cp -r {OUTDIR} /root/dump_{tag} 2>/dev/null")
+    sh(f"docker cp m4:{OUTDIR} /root/dump_{tag} 2>/dev/null")
 
 
 if __name__ == "__main__":

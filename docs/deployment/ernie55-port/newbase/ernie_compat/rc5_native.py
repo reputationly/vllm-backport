@@ -701,9 +701,16 @@ def _install_dump_hook(layer) -> None:
         try:
             payload = {
                     "q": q.detach().float().cpu(),
-                    # Keep bf16 on the way out: casting the whole cache to fp32
-                    # on the device costs ~17 GiB and OOMs a 40G card.
-                    "kv_rows": kv_rows.detach().cpu(),
+                    # Copy only the rows the selection touches: at 8K+ the cache is
+                    # tens of thousands of strided rows and a full D2H copy fails
+                    # (CUDA_ERROR_INVALID_VALUE) and wedges the context.
+                    "kv_unique": (
+                        kv_rows[torch.unique(topk_indices_global[topk_indices_global >= 0])]
+                        .detach().cpu()
+                    ),
+                    "kv_unique_idx": torch.unique(
+                        topk_indices_global[topk_indices_global >= 0]
+                    ).detach().cpu(),
                     "topk": topk_indices_global.detach().cpu(),
                     "sinks": (
                         None

@@ -52,7 +52,16 @@ def main() -> None:
     args = ap.parse_args()
 
     d = torch.load(args.dump, map_location="cpu")
-    q, kv_rows, topk, sinks, scale = d["q"], d["kv_rows"], d["topk"], d["sinks"], d["scale"]
+    q, topk, sinks, scale = d["q"], d["topk"], d["sinks"], d["scale"]
+    kv_rows = d.get("kv_rows")
+    if kv_rows is None:
+        # New dump form: only the touched rows plus their slot ids.
+        idx = d["kv_unique_idx"]
+        remap = torch.full((int(idx.max()) + 1,), -1, dtype=torch.long)
+        remap[idx] = torch.arange(idx.numel())
+        keep = topk >= 0
+        topk = torch.where(keep, remap[topk.clamp(min=0)], torch.full_like(topk, -1))
+        kv_rows = d["kv_unique"]
     out = d["out"].float()
     print(f"q{tuple(q.shape)} kv_rows{tuple(kv_rows.shape)} topk{tuple(topk.shape)} "
           f"sinks={None if sinks is None else tuple(sinks.shape)} scale={scale:.6g}")

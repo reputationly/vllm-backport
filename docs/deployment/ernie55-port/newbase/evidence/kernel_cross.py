@@ -36,6 +36,13 @@ def main() -> None:
     args = ap.parse_args()
 
     base = torch.load(args.base, map_location="cpu")
+    if "kv_rows" not in base:
+        idx = base["kv_unique_idx"]
+        remap = torch.full((int(idx.max()) + 1,), -1, dtype=torch.long)
+        remap[idx] = torch.arange(idx.numel())
+        base["topk"] = torch.where(base["topk"] >= 0, remap[base["topk"].clamp(min=0)],
+                                   torch.full_like(base["topk"], -1))
+        base["kv_rows"] = base["kv_unique"]
     ref = reference(base["q"], base["kv_rows"], base["topk"], base["sinks"], base["scale"])
     per_tok_base = torch.nn.functional.cosine_similarity(
         ref.reshape(ref.shape[0], -1), base["out"].float().reshape(base["out"].shape[0], -1), dim=1
