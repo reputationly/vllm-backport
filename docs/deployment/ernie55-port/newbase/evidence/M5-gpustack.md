@@ -46,7 +46,35 @@ docker run --rm --entrypoint bash ernie55-sm80:gpu-stack -c \
 }
 ```
 
-## 3. 注册被权限挡住（需要平台侧动作）
+## 3. 注册被权限挡住（已确认是权限边界，不是配置错误）
+
+把失败原因查清楚了：
+
+```
+GET /v2/users/me  → {"username":"system/cluster-887eb861256f","is_admin":false,"id":2}
+GET /v2/clusters  → 只有 1 个集群 MaaS(id=1)，owner_principal_id=92
+POST /v2/models   → 403 "The selected cluster does not belong to the current organization."
+POST 不带 cluster_id → 500 NotNullViolation(models.cluster_id)
+```
+
+也就是说：我能拿到的凭据是**集群的 system principal（非管理员）**，它不属于拥有集群 MaaS 的那个组织，
+所以既不能建模型（403），也不能省略 cluster_id（500）。**必须由拥有该组织的用户（或管理员）token 执行。**
+
+`openapi.json` 已核对：`ModelCreate` 只要求 `source` + `name`，我 payload 里的字段全部在 schema 内，
+所以不是 payload 写错。
+
+### 给管理员的一条命令
+
+```bash
+TOKEN=<拥有 MaaS 组织的用户 token>
+curl -s -X POST http://10.0.0.203/v2/models \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d @register_payload.json        # 本目录 register_model.py 里打印的 payload
+```
+
+镜像需先在各 worker 上可见：`docker load` 自 `ernie55-sm80:gpu-stack`（当前只在 llm21）。
+
+## 3b. 原始记录（含第一次 403）
 
 用 worker 的 token 调 `POST /v2/models`：
 
