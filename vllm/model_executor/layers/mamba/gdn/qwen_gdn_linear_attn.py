@@ -144,6 +144,9 @@ MAX_FUSED_GDN_MTP_TOKENS = 9  # kMaxMtpTokens in fused_gdn_decode_kernel.cu
 # stream. On GB300, across Qwen3.5/3.8 shapes, quant formats and TP 1-8, the first
 # regression was at 272 tokens (27B BF16 TP8).
 _BA_PROJ_OVERLAP_MAX_TOKENS = 256
+# FlashInfer's chunk-parallel (CP) route has a fixed ~175 us cost per call.
+# Up to ~4k tokens the regular route is 1.4-5.7x faster per call.
+_FI_GDN_PREFILL_CP_MIN_TOKENS = 8192
 FUSED_GDN_STATE_DTYPES = (torch.float32, torch.bfloat16, torch.float16)
 # AITER's fused_gdn_decode_qkvz rejects FP16 state.
 AITER_GDN_STATE_DTYPES = (torch.float32, torch.bfloat16)
@@ -897,6 +900,10 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
         if vllm_config.cache_config.enable_prefix_caching:
             if self.gdn_prefill_backend == "flashinfer":
                 self._checkpoint_alignment = FLASHINFER_GDN_CHECKPOINT_ALIGNMENT
+                # FlashInfer emits states at one stride for the whole batch,
+                # the gcd of the offsets; keeping every offset on the
+                # prefix-cache grid bounds the states emitted.
+                self.requires_grid_checkpoint_alignment = True
             elif (
                 self.gdn_prefill_backend in ("triton", "aiter_flydsl")
                 and current_platform.is_cuda_alike()
@@ -1009,26 +1016,14 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
             )
         return None
 
-    def get_prefill_checkpoint_alignment(self) -> int | None:
+    def get_cache_checkpoint_alignment(self) -> int | None:
         return self._checkpoint_alignment
-
-    def get_kv_cache_checkpoint_alignment(self, vllm_config: VllmConfig) -> int | None:
-        if not self._exports_checkpoints:
-            return None
-        # FlashInfer emits states at one stride for the whole batch, the gcd of
-        # the offsets; keeping every offset on the prefix-cache grid keeps that
-        # stride a multiple of the grid, which bounds the states emitted.
-        return get_mamba_prefill_checkpoint_grid(vllm_config)
 
     @functools.cached_property
     def _exports_checkpoints(self) -> bool:
         # Known only once every layer is built: a Mamba layer that cannot
-        # checkpoint (e.g. Qwen4Exp's PLE short conv) keeps the scheduler
-        # splitting the prefill instead.
-        return (
-            self._checkpoint_alignment is not None
-            and get_mamba_prefill_checkpoint_alignment(self.vllm_config) is not None
-        )
+        # checkpoint keeps the scheduler splitting the prefill instead.
+        return get_mamba_prefill_checkpoint_alignment(self.vllm_config) is not None
 
     @functools.cached_property
     def _checkpoint_buffer_spec(self) -> tuple[tuple[int, ...], torch.dtype]:
@@ -2420,6 +2415,12 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
         initial_state = gather_initial_states(
             ssm_state, state_indices, has_initial_state
         )
+        # The total bounds every sequence's length, and it is known on the host.
+        use_cp: Literal["auto"] | bool = (
+            "auto"
+            if attn_metadata.num_prefill_tokens >= _FI_GDN_PREFILL_CP_MIN_TOKENS
+            else False
+        )
         plan = attn_metadata.flashinfer_checkpoint_plan
         if plan is None:
             return fi_chunk_gated_delta_rule(
@@ -2432,6 +2433,7 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
                 output_final_state=True,
                 cu_seqlens=attn_metadata.prefill_query_start_loc,
                 use_qk_l2norm_in_kernel=False,
+                use_cp=use_cp,
                 output=output,
             )
 
@@ -2449,6 +2451,7 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
             output_final_state=True,
             cu_seqlens=attn_metadata.prefill_query_start_loc,
             use_qk_l2norm_in_kernel=False,
+            use_cp=use_cp,
             output=output,
             state_checkpoints=state_checkpoints,
             checkpoint_cu_starts=plan.cu_starts,
