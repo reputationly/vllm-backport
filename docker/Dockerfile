@@ -223,9 +223,10 @@ ARG PYTORCH_NIGHTLY
 # Install build and runtime dependencies, including PyTorch
 # Check whether to install torch nightly instead of release for this build
 # tilelang builds from source on aarch64 and its CMake step needs z3-solver
-# importable in the target env.
+# importable in the target env. Pinned: 4.15.4.0 has an aarch64 wheel, while
+# the latest (5.5.0.0) only resolved to an sdist that builds for a long time.
 RUN --mount=type=cache,target=/opt/uv/cache \
-    uv pip install --python /opt/venv/bin/python3 "z3-solver>=4.13.0"
+    uv pip install --python /opt/venv/bin/python3 "z3-solver==4.15.4.0"
 
 COPY requirements/common.txt requirements/common.txt
 COPY requirements/cuda.txt requirements/cuda.txt
