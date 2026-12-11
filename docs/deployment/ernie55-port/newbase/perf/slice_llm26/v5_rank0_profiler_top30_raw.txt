@@ -1,0 +1,30 @@
+                execute_context_1(8192)_generation_0(0)         0.00%       0.000us         0.00%       0.000us       0.000us        5.637s       166.81%        5.637s     402.626ms            14  
+                                       vllm::all_reduce         0.64%      26.997ms         1.24%      52.470ms     204.960us        1.893s        56.03%        1.893s       7.396ms           256  
+ncclDevKernel_AllReduce_bf16_RING(ncclDevKernelArgsS...         0.00%       0.000us         0.00%       0.000us       0.000us        1.893s        56.03%        1.893s       7.396ms           256  
+                                               aten::mm         0.97%      41.073ms         5.02%     212.866ms     280.087us     455.248ms        13.47%     455.248ms     599.011us           760  
+                               vllm::moe_forward_shared         1.85%      78.568ms        13.92%     590.627ms      10.547ms     246.086ms         7.28%     326.608ms       5.832ms            56  
+                                       fused_moe_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     246.086ms         7.28%     246.086ms       2.197ms           112  
+                                 ampere_sgemm_128x32_tn         0.00%       0.000us         0.00%       0.000us       0.000us     192.759ms         5.70%     192.759ms       3.934ms            49  
+ampere_bf16_s16816gemm_bf16_128x256_ldg8_f2f_stages_...         0.00%       0.000us         0.00%       0.000us       0.000us     192.733ms         5.70%     192.733ms     547.536us           352  
+                 execute_context_1(746)_generation_0(0)         0.00%       0.000us         0.00%       0.000us       0.000us     171.312ms         5.07%     171.312ms      85.656ms             2  
+                                              aten::bmm         0.39%      16.744ms         0.98%      41.366ms     206.832us     100.547ms         2.98%     100.547ms     502.734us           200  
+                vllm::unified_mla_attention_with_output         0.19%       8.184ms         0.26%      11.178ms       1.397ms      89.365ms         2.64%      95.996ms      11.999ms             8  
+                               _sparse_mla_kernel_final         0.00%       0.000us         0.00%       0.000us       0.000us      88.409ms         2.62%      88.409ms      11.051ms             8  
+                                            aten::copy_         0.49%      20.780ms         1.46%      61.947ms      44.630us      84.183ms         2.49%      84.183ms      60.650us          1388  
+                              vllm::sparse_attn_indexer         1.07%      45.419ms         1.76%      74.674ms       9.334ms      78.277ms         2.32%     102.954ms      12.869ms             8  
+                     _sparse_attn_prefill_ragged_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      73.479ms         2.17%      73.479ms       1.312ms            56  
+                                 _fp8_mqa_logits_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      50.863ms         1.51%      50.863ms     431.045us           118  
+                               mhc_post_tilelang_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      49.737ms         1.47%      49.737ms     388.568us           128  
+        _fused_kv_compress_norm_rope_insert_sparse_attn         0.00%       0.000us         0.00%       0.000us       0.000us      46.326ms         1.37%      46.326ms     827.251us            56  
+void gemmSN_NN_kernel<float, 128, 2, 4, 8, 4, 4, fal...         0.00%       0.000us         0.00%       0.000us       0.000us      44.777ms         1.33%      44.777ms     699.639us            64  
+ampere_bf16_s16816gemm_bf16_128x128_ldg8_f2f_stages_...         0.00%       0.000us         0.00%       0.000us       0.000us      44.227ms         1.31%      44.227ms     351.009us           126  
+                                       cuLaunchKernelEx         0.71%      30.072ms         1.88%      79.743ms      46.579us      42.562ms         1.26%      42.562ms      24.861us          1712  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      37.449ms         1.11%      37.449ms     180.044us           208  
+void at::native::unrolled_elementwise_kernel<at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us      35.259ms         1.04%      35.259ms      93.775us           376  
+ncclDevKernel_AllGather_RING(ncclDevKernelArgsStorag...         0.00%       0.000us         0.00%       0.000us       0.000us      28.964ms         0.86%      28.964ms       1.931ms            15  
+             mhc_pre_big_fuse_with_norm_tilelang_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      27.078ms         0.80%      27.078ms     225.647us           120  
+                                             aten::add_         0.03%       1.173ms         0.06%       2.642ms      41.279us      27.058ms         0.80%      27.058ms     422.774us            64  
+void at::native::unrolled_elementwise_kernel<at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us      27.058ms         0.80%      27.058ms     422.774us            64  
+ampere_bf16_s16816gemm_bf16_64x128_ldg8_f2f_stages_6...         0.00%       0.000us         0.00%       0.000us       0.000us      23.694ms         0.70%      23.694ms     211.553us           112  
+void cutlass::Kernel2<cutlass_80_wmma_tensorop_s1616...         0.00%       0.000us         0.00%       0.000us       0.000us      23.148ms         0.69%      23.148ms     361.685us            64  
+                                              aten::mul         0.20%       8.532ms         1.00%      42.452ms      93.095us      20.847ms         0.62%      20.847ms      45.718us           456  

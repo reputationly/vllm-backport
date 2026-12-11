@@ -92,6 +92,97 @@ def _fill_layer_types(cfg) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# 0b. DSpark: restore the base hf_config_override calling convention
+# --------------------------------------------------------------------------- #
+def _patch_dspark_hf_override() -> None:
+    """Accept the base's optional `transformers_mtp_overrides` argument.
+
+    The plugin wraps the override with a one-argument function for its ERNIE
+    architecture rewrite. The 20261202 base also calls the override through
+    `functools.partial(..., transformers_mtp_overrides=...)`, so keep the
+    plugin's rewrite for the normal path while forwarding the MTP override path
+    to the original base implementation.
+    """
+    from vllm.config.speculative import SpeculativeConfig
+    from vllm_ernie.models.ernie5_5.patches import _ernie5_hf_config_override
+
+    current = SpeculativeConfig.hf_config_override
+    if getattr(current, "_ernie_mtp_override_signature", False):
+        return
+    orig = getattr(current, "__wrapped__", None)
+    if orig is None:
+        raise RuntimeError("ERNIE DSpark patch requires the plugin's __wrapped__ override")
+
+    def hf_config_override(hf_config, transformers_mtp_overrides=None):
+        if transformers_mtp_overrides is not None:
+            return orig(hf_config, transformers_mtp_overrides)
+        return orig(_ernie5_hf_config_override(hf_config))
+
+    hf_config_override.__module__ = SpeculativeConfig.__module__
+    hf_config_override.__qualname__ = "SpeculativeConfig.hf_config_override"
+    hf_config_override.__wrapped__ = orig  # type: ignore[attr-defined]
+    hf_config_override._ernie_mtp_override_signature = True  # type: ignore[attr-defined]
+    SpeculativeConfig.hf_config_override = staticmethod(hf_config_override)
+    _log("dspark -> hf_config_override transformers_mtp_overrides shim")
+
+
+def _patch_dspark_pp_local_aux() -> None:
+    """Allow DSpark PP when every requested aux layer is on the last stage.
+
+    The generic base guard requires the full cross-PP aux-hidden-state relay.
+    ERNIE's bundled DSpark reads target layers 40/41/42 (capture ids 41/42/43),
+    which the default PP5 partition places entirely on the last stage, so there
+    is no upstream aux tensor to relay. Keep the guard for any other layout.
+    """
+    from vllm.distributed.parallel_state import get_pp_group
+    from vllm.distributed.utils import get_pp_indices
+    from vllm.v1.worker.gpu.spec_decode.eagle import eagle3_utils
+
+    orig = eagle3_utils.verify_supports_aux_hidden_states_over_pp
+    if getattr(orig, "_ernie_pp_local_aux", False):
+        return
+
+    def verify_supports_aux_hidden_states_over_pp(model, method):
+        decoder = eagle3_utils.get_eagle_decoder(model)
+        layers = getattr(decoder, "aux_hidden_state_layers", ()) if decoder else ()
+        if decoder is not None and layers:
+            pp = get_pp_group()
+            total_layers = len(getattr(decoder, "layers", ()))
+            if pp.world_size > 1 and total_layers:
+                start, end = get_pp_indices(total_layers, pp.world_size - 1, pp.world_size)
+                if all(start < int(layer) <= end for layer in layers):
+                    _log(
+                        "dspark pp aux: all capture layers "
+                        f"{tuple(layers)} are local to last PP stage [{start},{end})"
+                    )
+                    return
+        return orig(model, method)
+
+    verify_supports_aux_hidden_states_over_pp._ernie_pp_local_aux = True  # type: ignore[attr-defined]
+    eagle3_utils.verify_supports_aux_hidden_states_over_pp = (
+        verify_supports_aux_hidden_states_over_pp
+    )
+    _log("dspark -> last-stage-local PP aux guard")
+
+
+def _patch_spec_config_legacy_api() -> None:
+    """Restore the two legacy SpeculativeConfig methods the plugin calls."""
+    from vllm.config.speculative import SpeculativeConfig
+
+    if not hasattr(SpeculativeConfig, "use_eagle"):
+        def use_eagle(self):
+            return self.uses_target_hidden_states
+
+        SpeculativeConfig.use_eagle = use_eagle
+    if not hasattr(SpeculativeConfig, "uses_draft_model"):
+        def uses_draft_model(self):
+            return self.method == "draft_model"
+
+        SpeculativeConfig.uses_draft_model = uses_draft_model
+    _log("speculative config -> legacy use_eagle/uses_draft_model shim")
+
+
+# --------------------------------------------------------------------------- #
 # 1. HCA: plugin mixin + fork SM8x DSV4 attention
 # --------------------------------------------------------------------------- #
 def _patch_hca() -> None:
@@ -271,6 +362,180 @@ def _patch_dtype_route() -> None:
 
     A.Ernie5_5MLAAttention.__init__ = __init__
     _log("dsa dtype route: wrapper (per-layer cache_config copy -> auto)")
+
+
+# --------------------------------------------------------------------------- #
+# 2b-i. Optional bf16 VHA all-reduce payload
+# --------------------------------------------------------------------------- #
+def _patch_vha_ar_dtype() -> None:
+    if os.getenv("ERNIE_VHA_AR_DTYPE") != "bf16":
+        return
+
+    import vllm_ernie.models.ernie5_5.nvidia.attention as A
+    from vllm.distributed import tensor_model_parallel_all_reduce
+
+    orig = A.VHAPostMix.forward
+    if getattr(orig, "_ernie_vha_ar_bf16", False):
+        return
+
+    def forward(self, o: torch.Tensor) -> torch.Tensor:
+        # o: [num_tokens, num_local_heads, head_dim]
+        if self.tp_size == 1:
+            return torch.matmul(self.m, o)
+        # TP: o + V @ all_reduce(U^T @ o) over this rank's heads. The multiply
+        # stays fp32; only the collective payload is bf16.
+        num_tokens = o.shape[0]
+        u = self.U.t().expand(num_tokens, -1, -1)
+        z = torch.bmm(u, o, out_dtype=torch.float32).to(torch.bfloat16)
+        z = tensor_model_parallel_all_reduce(z).float()
+        v = self.V.float().expand(num_tokens, -1, -1)
+        return torch.bmm(v, z).add_(o).to(o.dtype)
+
+    forward._ernie_vha_ar_bf16 = True
+    A.VHAPostMix.forward = forward
+    _log("vha all-reduce payload -> bf16 (fp32 compute preserved)")
+
+
+# --------------------------------------------------------------------------- #
+# 2b-ii. Optional indexer-only ShardQ
+# --------------------------------------------------------------------------- #
+def _patch_indexer_shardq() -> None:
+    if os.getenv("ERNIE_INDEXER_SHARDQ") != "1":
+        return
+
+    import vllm_ernie.models.ernie5_5.nvidia.attention as A
+    import vllm.v1.attention.ops.rocm_aiter_mla_sparse as shardq_ops
+    from vllm.config import CUDAGraphMode, get_current_vllm_config
+
+    def eligibility_errors(vllm_config) -> list[str]:
+        if vllm_config is None:
+            return ["current vllm config is unavailable"]
+        parallel = vllm_config.parallel_config
+        cudagraph_mode = (
+            vllm_config.compilation_config.cudagraph_mode or CUDAGraphMode.NONE
+        )
+        errors = []
+        if not vllm_config.attention_config.sparse_mla_shard_q:
+            errors.append("attention_config.sparse_mla_shard_q is false")
+        if parallel.tensor_parallel_size <= 1:
+            errors.append(f"tensor_parallel_size={parallel.tensor_parallel_size} <= 1")
+        if parallel.decode_context_parallel_size != 1:
+            errors.append(
+                f"decode_context_parallel_size={parallel.decode_context_parallel_size} != 1"
+            )
+        if parallel.prefill_context_parallel_size != 1:
+            errors.append(
+                f"prefill_context_parallel_size={parallel.prefill_context_parallel_size} != 1"
+            )
+        if cudagraph_mode.mixed_mode() == CUDAGraphMode.FULL:
+            errors.append("cudagraph mixed_mode is FULL")
+        return errors
+
+    orig_init = A.Ernie5_5DSAAttention.__init__
+    if not getattr(orig_init, "_ernie_indexer_shardq", False):
+        init_logged = [False]
+
+        def __init__(self, *args, **kwargs):
+            orig_init(self, *args, **kwargs)
+            try:
+                vllm_config = get_current_vllm_config()
+            except Exception:
+                vllm_config = None
+            errors = eligibility_errors(vllm_config)
+            if errors:
+                raise RuntimeError(
+                    "ERNIE_INDEXER_SHARDQ=1 requested but the indexer is ineligible: "
+                    + "; ".join(errors)
+                )
+            k_cache = self.indexer.indexer_op.k_cache
+            assert k_cache is self.indexer.k_cache
+            k_cache.use_shardq = k_cache.gather_shardq_topk = True
+            if not init_logged[0]:
+                init_logged[0] = True
+                _log("indexer shardq -> token-sharded prefill with top-k gather-back")
+
+        __init__._ernie_indexer_shardq = True
+        A.Ernie5_5DSAAttention.__init__ = __init__
+
+    orig_exchange = shardq_ops.exchange_shardq_topk
+    if not getattr(orig_exchange, "_ernie_shardq_logged", False):
+        exchange_logged = [False]
+
+        def exchange_shardq_topk(*args, **kwargs):
+            out = orig_exchange(*args, **kwargs)
+            if not exchange_logged[0]:
+                prefill_metadata = args[1] if len(args) > 1 else kwargs.get("prefill_metadata")
+                split = getattr(prefill_metadata, "shardq_split", None)
+                if split is not None:
+                    exchange_logged[0] = True
+                    _log(
+                        "indexer shardq exchange: "
+                        f"num_tokens_per_rank={split.num_tokens_per_rank.tolist()}"
+                    )
+            return out
+
+        exchange_shardq_topk._ernie_shardq_logged = True
+        shardq_ops.exchange_shardq_topk = exchange_shardq_topk
+
+
+# --------------------------------------------------------------------------- #
+# 2b-iii. Optional DSA top-k dump
+# --------------------------------------------------------------------------- #
+def _patch_dump_topk() -> None:
+    outdir = os.getenv("ERNIE_DUMP_TOPK")
+    if not outdir:
+        return
+
+    import pathlib
+
+    import vllm_ernie.models.ernie5_5.nvidia.attention as A
+    from vllm.distributed import get_tensor_model_parallel_rank
+
+    outpath = pathlib.Path(outdir)
+    outpath.mkdir(parents=True, exist_ok=True)
+    orig = A.Ernie5_5DSAAttention._indexer_and_attn
+    if getattr(orig, "_ernie_dump_topk", False):
+        return
+    counters: dict[int, int] = {}
+
+    def layer_index(self) -> int:
+        parts = getattr(self.mla_attn, "layer_name", "").split(".")
+        for i, part in enumerate(parts[:-1]):
+            if part == "layers":
+                try:
+                    return int(parts[i + 1])
+                except ValueError:
+                    break
+        return -1
+
+    def _indexer_and_attn(self, *args, **kwargs):
+        result = orig(self, *args, **kwargs)
+        hidden_states = kwargs.get("hidden_states", args[0] if len(args) > 0 else None)
+        positions = kwargs.get("positions", args[2] if len(args) > 2 else None)
+        num_tokens = hidden_states.shape[0] if torch.is_tensor(hidden_states) else 0
+        if (
+            num_tokens >= 1024
+            and torch.is_tensor(positions)
+            and get_tensor_model_parallel_rank() == 0
+        ):
+            idx = layer_index(self)
+            counter = counters.get(idx, 0)
+            counters[idx] = counter + 1
+            path = outpath / f"L{idx}_s{counter:04d}.pt"
+            torch.save(
+                {
+                    "topk_indices": self.indexer.topk_indices_buffer[:num_tokens]
+                    .detach()
+                    .cpu(),
+                    "positions": positions[:num_tokens].detach().cpu(),
+                },
+                path,
+            )
+        return result
+
+    _indexer_and_attn._ernie_dump_topk = True
+    A.Ernie5_5DSAAttention._indexer_and_attn = _indexer_and_attn
+    _log(f"topk dump -> {outpath}")
 
 
 # --------------------------------------------------------------------------- #
@@ -1008,9 +1273,12 @@ def apply() -> None:
     global _APPLIED
     if _APPLIED:
         return
-    for fn in (_patch_config_layer_types, _patch_block_size_guard, _patch_hca,
-               _patch_mhc, _patch_dsa, _patch_dtype_route, _patch_kv_spec,
-               _patch_strict_load, _patch_faults, _assert_bindings):
+    for fn in (_patch_config_layer_types, _patch_dspark_hf_override,
+               _patch_dspark_pp_local_aux, _patch_spec_config_legacy_api,
+               _patch_block_size_guard, _patch_hca, _patch_mhc, _patch_dsa,
+               _patch_dtype_route, _patch_vha_ar_dtype, _patch_indexer_shardq,
+               _patch_dump_topk, _patch_kv_spec, _patch_strict_load,
+               _patch_faults, _assert_bindings):
         try:
             fn()
         except Exception:

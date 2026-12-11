@@ -1,0 +1,8 @@
+ernie_slice_ready
+started topk_base
+base_wait=ready
+precheck_fail_gpu_mem
+0, 31835 MiB
+1, 31833 MiB
+2, 31833 MiB
+3, 31833 MiB

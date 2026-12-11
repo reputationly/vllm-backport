@@ -1,0 +1,8 @@
+{"step": 0, "file_a": "L7_s0002.pt", "file_b": "L7_s0009.pt", "rows": 2048, "pos_start": 0, "pos_end": 2047, "shape_equal": true, "positions_exact": true, "exact_equal": true, "mean_row_jaccard": 1.0}
+{"step": 1, "file_a": "L7_s0003.pt", "file_b": "L7_s0010.pt", "rows": 2048, "pos_start": 2048, "pos_end": 4095, "shape_equal": true, "positions_exact": true, "exact_equal": true, "mean_row_jaccard": 1.0}
+{"step": 2, "file_a": "L7_s0004.pt", "file_b": "L7_s0011.pt", "rows": 2048, "pos_start": 4096, "pos_end": 6143, "shape_equal": true, "positions_exact": true, "exact_equal": true, "mean_row_jaccard": 1.0}
+{"step": 3, "file_a": "L7_s0005.pt", "file_b": "L7_s0012.pt", "rows": 2048, "pos_start": 6144, "pos_end": 8191, "shape_equal": true, "positions_exact": true, "exact_equal": true, "mean_row_jaccard": 1.0}
+{"step": 4, "file_a": "L7_s0006.pt", "file_b": "L7_s0013.pt", "rows": 2048, "pos_start": 8192, "pos_end": 10239, "shape_equal": true, "positions_exact": true, "exact_equal": true, "mean_row_jaccard": 1.0}
+{"step": 5, "file_a": "L7_s0007.pt", "file_b": "L7_s0014.pt", "rows": 2048, "pos_start": 10240, "pos_end": 12287, "shape_equal": true, "positions_exact": true, "exact_equal": true, "mean_row_jaccard": 1.0}
+{"step": 6, "file_a": "L7_s0008.pt", "file_b": "L7_s0015.pt", "rows": 1922, "pos_start": 12288, "pos_end": 14209, "shape_equal": true, "positions_exact": true, "exact_equal": true, "mean_row_jaccard": 1.0}
+{"summary": {"steps_a": 7, "steps_b": 7, "compared": 7}}

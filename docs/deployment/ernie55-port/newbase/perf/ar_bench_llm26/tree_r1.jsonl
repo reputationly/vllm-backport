@@ -1,0 +1,4 @@
+{"tag": "tree_r1", "op": "all_reduce", "dtype": "float32", "MiB": 64, "median_ms": 11.522, "p90_ms": 11.573, "algbw_GBps": 5.82}
+{"tag": "tree_r1", "op": "all_reduce", "dtype": "bfloat16", "MiB": 32, "median_ms": 4.363, "p90_ms": 4.432, "algbw_GBps": 7.69}
+{"tag": "tree_r1", "op": "all_reduce", "dtype": "bfloat16", "MiB": 16, "median_ms": 2.378, "p90_ms": 2.541, "algbw_GBps": 7.06}
+{"tag": "tree_r1", "op": "all_reduce", "dtype": "bfloat16", "MiB": 8, "median_ms": 1.364, "p90_ms": 1.425, "algbw_GBps": 6.15}

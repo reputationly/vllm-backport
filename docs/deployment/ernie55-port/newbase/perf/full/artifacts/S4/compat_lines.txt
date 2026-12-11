@@ -1,0 +1,630 @@
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] impl id=281466196122736 created sinks_id=281463438019392 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281466196122736 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463437546064
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463438019392 attn_sink_id=281463438019392 equal=True
+[ernie-compat] impl id=281462898847392 created sinks_id=281462898298224 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281462898847392 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281462898840576
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281462898298224 attn_sink_id=281462898298224 equal=True
+[ernie-compat] impl id=281463366967584 created sinks_id=281463368161696 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281463366967584 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463368423312
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463368161696 attn_sink_id=281463368161696 equal=True
+[ernie-compat] impl id=281463501757504 created sinks_id=281463501213200 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281463501757504 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463502159216
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463501213200 attn_sink_id=281463501213200 equal=True
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463169734656 == attn_sink 281463169734656
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463169734656 == attn_sink 281463169734656
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463440267264 == attn_sink 281463440267264
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463373158400 == attn_sink 281463373158400
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463440267264 == attn_sink 281463440267264
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463373158400 == attn_sink 281463373158400
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463505278976 == attn_sink 281463505278976
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463505278976 == attn_sink 281463505278976
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] impl id=281463236226912 created sinks_id=281463233932704 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281463236226912 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281464576698672
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463233932704 attn_sink_id=281463233932704 equal=True
+[ernie-compat] impl id=281463976976000 created sinks_id=281463977280128 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281463976976000 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463976984064
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463977280128 attn_sink_id=281463977280128 equal=True
+[ernie-compat] impl id=281464106452944 created sinks_id=281463716019760 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281464106452944 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281464106494304
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463716019760 attn_sink_id=281463716019760 equal=True
+[ernie-compat] impl id=281463971411584 created sinks_id=281463970938416 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281463971411584 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463978377088
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463970938416 attn_sink_id=281463970938416 equal=True
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281464847170048 == attn_sink 281464847170048
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281464847170048 == attn_sink 281464847170048
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463840537088 == attn_sink 281463840537088
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463840537088 == attn_sink 281463840537088
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462768892416 == attn_sink 281462768892416
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462768892416 == attn_sink 281462768892416
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462567565824 == attn_sink 281462567565824
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462567565824 == attn_sink 281462567565824
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] impl id=281463502877520 created sinks_id=281463503023040 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl id=281464040554768 created sinks_id=281464040517104 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl id=281462837099696 created sinks_id=281462830181552 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl id=281463240535904 created sinks_id=281463233125248 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281463502877520 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463502522464
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463503023040 attn_sink_id=281463503023040 equal=True
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281462837099696 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281462965559968
+[ernie-compat] impl at layer end id=281464040554768 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281464918062432
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281462830181552 attn_sink_id=281462830181552 equal=True
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281464040517104 attn_sink_id=281464040517104 equal=True
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281463240535904 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281465303905776
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463233125248 attn_sink_id=281463233125248 equal=True
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462967533056 == attn_sink 281462967533056
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462967533056 == attn_sink 281462967533056
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463168859648 == attn_sink 281463168859648
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463168859648 == attn_sink 281463168859648
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281464043372032 == attn_sink 281464043372032
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281464043372032 == attn_sink 281464043372032
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462432759296 == attn_sink 281462432759296
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462432759296 == attn_sink 281462432759296
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] impl id=281463436561680 created sinks_id=281463435987696 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281463436561680 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463437450016
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463435987696 attn_sink_id=281463435987696 equal=True
+[ernie-compat] impl id=281463569827840 created sinks_id=281463570008816 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281463569827840 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463569751344
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463570008816 attn_sink_id=281463570008816 equal=True
+[ernie-compat] impl id=281463101134736 created sinks_id=281463100569984 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281463101134736 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463101120560
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463100569984 attn_sink_id=281463100569984 equal=True
+[ernie-compat] impl id=281464246289808 created sinks_id=281464246274480 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281464246289808 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281464246679120
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281464246274480 attn_sink_id=281464246274480 equal=True
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463369597440 == attn_sink 281463369597440
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463369597440 == attn_sink 281463369597440
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463237476864 == attn_sink 281463237476864
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463705141760 == attn_sink 281463705141760
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463237476864 == attn_sink 281463237476864
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463705141760 == attn_sink 281463705141760
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463170368000 == attn_sink 281463170368000
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463170368000 == attn_sink 281463170368000
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] config -> layer_types / compress_rates shim
+[ernie-compat] dspark -> hf_config_override transformers_mtp_overrides shim
+[ernie-compat] dspark -> last-stage-local PP aux guard
+[ernie-compat] speculative config -> legacy use_eagle/uses_draft_model shim
+[ernie-compat] block size guard installed
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] hca -> Ernie5_5HCA_Ampere
+[ernie-compat] mhc -> rebound 6 entry points to the fork implementations
+[ernie-compat] dsa -> Ernie5_5TritonMLASparseBackend(supports_sink=True)
+[ernie-compat] dsa dtype route: skip-layers
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+[ernie-compat] kv spec wrapped: Ernie5_5MLAAttention
+[ernie-compat] kv spec wrapped: Ernie5_5IndexerCache
+[ernie-compat] kv spec -> _dsa_page_spec re-applied via get_kv_cache_config
+[ernie-compat] load -> strict (NaN + expert ownership + sink identity)
+[ernie-compat] all patches applied
+[ernie-compat] impl id=281465918976800 created sinks_id=281465918827856 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl id=281465388279488 created sinks_id=281465387921120 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl id=281465985935760 created sinks_id=281465985691440 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl id=281465246324480 created sinks_id=281465246478048 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281465918976800 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281465068846592
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281465918827856 attn_sink_id=281465918827856 equal=True
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281465388279488 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281464651251296
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281465387921120 attn_sink_id=281465387921120 equal=True
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281465985935760 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281465985936816
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281465985691440 attn_sink_id=281465985691440 equal=True
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+[ernie-compat] impl at layer end id=281465246324480 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281465246629472
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281465246478048 attn_sink_id=281465246478048 equal=True
+[ernie-compat] impl id=281465176811584 created sinks_id=281463234873936 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl id=281464509618592 created sinks_id=281463777528880 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl at layer end id=281465176811584 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463235306336
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463234873936 attn_sink_id=281463234873936 equal=True
+[ernie-compat] impl at layer end id=281464509618592 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463777605392
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463777528880 attn_sink_id=281463777528880 equal=True
+[ernie-compat] impl id=281463032362768 created sinks_id=281462903606240 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl at layer end id=281463032362768 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463167003936
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281462903606240 attn_sink_id=281462903606240 equal=True
+[ernie-compat] impl id=281463502301392 created sinks_id=281463502081312 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl at layer end id=281463502301392 type=Ernie5_5TritonMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463502141776
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463502081312 attn_sink_id=281463502081312 equal=True
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463639541248 == attn_sink 281463639541248
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463641343488 == attn_sink 281463641343488
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463639541248 == attn_sink 281463639541248
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463641343488 == attn_sink 281463641343488
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463637444096 == attn_sink 281463637444096
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463639246336 == attn_sink 281463639246336
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463637444096 == attn_sink 281463637444096
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463639246336 == attn_sink 281463639246336
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462630811136 == attn_sink 281462630811136
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462632613376 == attn_sink 281462632613376
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462630811136 == attn_sink 281462630811136
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462632613376 == attn_sink 281462632613376
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463303996928 == attn_sink 281463303996928
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463305799168 == attn_sink 281463305799168
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463303996928 == attn_sink 281463303996928
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463305799168 == attn_sink 281463305799168
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]

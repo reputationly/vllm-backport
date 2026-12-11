@@ -1,0 +1,30 @@
+{
+  "code": {
+    "common_prefix_chars_all": 1165,
+    "lengths": [
+      1165,
+      1165
+    ]
+  },
+  "essay": {
+    "common_prefix_chars_all": 452,
+    "lengths": [
+      452,
+      452
+    ]
+  },
+  "json": {
+    "common_prefix_chars_all": 650,
+    "lengths": [
+      650,
+      650
+    ]
+  },
+  "math": {
+    "common_prefix_chars_all": 653,
+    "lengths": [
+      653,
+      653
+    ]
+  }
+}

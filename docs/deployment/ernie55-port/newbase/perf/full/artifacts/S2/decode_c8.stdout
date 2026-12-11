@@ -1,0 +1,8 @@
+{"tag": "code", "conc": 8, "pad": 0, "prompt_tokens": 49, "completion_tokens": 512, "ttft_s": 0.668, "total_s": 27.219, "tpot_ms": 51.96, "out_tok_per_s": 19.3}
+{"tag": "essay", "conc": 8, "pad": 0, "prompt_tokens": 44, "completion_tokens": 512, "ttft_s": 0.759, "total_s": 29.951, "tpot_ms": 57.13, "out_tok_per_s": 17.5}
+{"tag": "math", "conc": 8, "pad": 0, "prompt_tokens": 65, "completion_tokens": 512, "ttft_s": 0.574, "total_s": 25.316, "tpot_ms": 48.42, "out_tok_per_s": 20.7}
+{"tag": "json", "conc": 8, "pad": 0, "prompt_tokens": 53, "completion_tokens": 512, "ttft_s": 1.261, "total_s": 26.049, "tpot_ms": 48.51, "out_tok_per_s": 20.7}
+{"tag": "code", "conc": 8, "pad": 0, "prompt_tokens": 49, "completion_tokens": 512, "ttft_s": 1.851, "total_s": 26.319, "tpot_ms": 47.88, "out_tok_per_s": 20.9}
+{"tag": "essay", "conc": 8, "pad": 0, "prompt_tokens": 44, "completion_tokens": 512, "ttft_s": 0.482, "total_s": 30.094, "tpot_ms": 57.95, "out_tok_per_s": 17.3}
+{"tag": "math", "conc": 8, "pad": 0, "prompt_tokens": 65, "completion_tokens": 512, "ttft_s": 1.85, "total_s": 24.211, "tpot_ms": 43.76, "out_tok_per_s": 22.9}
+{"tag": "json", "conc": 8, "pad": 0, "prompt_tokens": 53, "completion_tokens": 512, "ttft_s": 1.849, "total_s": 27.08, "tpot_ms": 49.37, "out_tok_per_s": 20.3}

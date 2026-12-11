@@ -1,0 +1,4 @@
+{"target": 32768, "prompt_tokens": 29064, "ttft_s": 1.85, "prefill_tok_per_s": 15700, "tpot_ms": 13.1, "needle_ok": false, "answer": "Parehongngaembl ParehongSources Parehong"}
+{"target": 131072, "prompt_tokens": 116112, "ttft_s": 7.56, "prefill_tok_per_s": 15367, "tpot_ms": 12.9, "needle_ok": false, "answer": "ongngaembl ParehongSources Parehong herm"}
+{"target": 250000, "prompt_tokens": 221454, "ttft_s": 15.26, "prefill_tok_per_s": 14509, "tpot_ms": 13.2, "needle_ok": false, "answer": "ehong \u041f\u0438\u0442\u0430\u043d\u043d\u044f Parehong\u60ef\u6027\u5750\u6807\u7cfb\u4e0bCouncilthend"}
+{"target": 250000, "prompt_tokens": 221452, "ttft_s": 15.1, "prefill_tok_per_s": 14663, "tpot_ms": 12.9, "needle_ok": false, "answer": "ongnga\u00e1t\u00e9k|Kah Parehong \u041f\u0438\u0442\u0430\u043d\u043d\u044f Parehong"}

@@ -1,0 +1,4 @@
+{"target": 32768, "prompt_tokens": 29069, "ttft_s": 2.34, "prefill_tok_per_s": 12406, "tpot_ms": 12.7, "needle_ok": false, "answer": "arehongsp ParehongngaIZEeusODIS\u5b50\u4e86Options"}
+{"target": 131072, "prompt_tokens": 116115, "ttft_s": 9.53, "prefill_tok_per_s": 12181, "tpot_ms": 12.7, "needle_ok": false, "answer": "\u043d\u044f Parehong herm\u00f3wnajiedzie\u0107 Parehongnga"}
+{"target": 250000, "prompt_tokens": 221453, "ttft_s": 19.28, "prefill_tok_per_s": 11486, "tpot_ms": 12.8, "needle_ok": false, "answer": "eODISlikelihoods Parehong\u00fcrfn Parehongsp"}
+{"target": 250000, "prompt_tokens": 221458, "ttft_s": 19.07, "prefill_tok_per_s": 11611, "tpot_ms": 12.7, "needle_ok": false, "answer": "arehong Parehong pharmacokinsty Parehong"}

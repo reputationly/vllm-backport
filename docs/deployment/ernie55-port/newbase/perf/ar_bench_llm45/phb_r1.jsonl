@@ -1,0 +1,5 @@
+{"tag": "phb", "op": "all_reduce", "dtype": "float32", "MiB": 64, "median_ms": 40.854, "p90_ms": 41.139, "algbw_GBps": 1.64}
+{"tag": "phb", "op": "all_reduce", "dtype": "bfloat16", "MiB": 32, "median_ms": 20.218, "p90_ms": 20.365, "algbw_GBps": 1.66}
+{"tag": "phb", "op": "all_reduce", "dtype": "bfloat16", "MiB": 16, "median_ms": 10.154, "p90_ms": 10.251, "algbw_GBps": 1.65}
+{"tag": "phb", "op": "all_reduce", "dtype": "bfloat16", "MiB": 8, "median_ms": 5.089, "p90_ms": 5.193, "algbw_GBps": 1.65}
+{"tag": "phb", "op": "all_gather", "dtype": "int32", "MiB": 4, "median_ms": 5.761, "p90_ms": 5.829, "algbw_GBps": 0.73}

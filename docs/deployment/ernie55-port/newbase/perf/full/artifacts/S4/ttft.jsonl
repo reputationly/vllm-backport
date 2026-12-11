@@ -1,0 +1,4 @@
+{"target": 131072, "prompt_tokens": 116116, "ttft_s": 15.48, "prefill_tok_per_s": 7502, "tpot_ms": 30.5, "needle_ok": true, "answer": "AR-151846"}
+{"target": 250000, "prompt_tokens": 221456, "ttft_s": 27.65, "prefill_tok_per_s": 8009, "tpot_ms": 30.1, "needle_ok": true, "answer": "AR-276430"}
+{"target": 1048576, "prompt_tokens": 928781, "ttft_s": 136.49, "prefill_tok_per_s": 6805, "tpot_ms": 31.6, "needle_ok": true, "answer": "AR-450624"}
+{"target": 1048576, "prompt_tokens": 928781, "ttft_s": 135.38, "prefill_tok_per_s": 6860, "tpot_ms": 30.4, "needle_ok": true, "answer": "AR-450624"}

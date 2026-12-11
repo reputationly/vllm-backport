@@ -1,0 +1,71 @@
+decode
+{"file": "decode_c1.jsonl", "n": 4, "tpot_mean_ms": 13.3, "tpot_p50_ms": 11.8, "per_req_tok_s_mean": 78.85, "completion_tokens": 2048, "approx_batch_wall_s": 10.05, "aggregate_tok_s": 203.78, "ttft_mean_s": 0.487}
+{"file": "decode_c8.jsonl", "n": 8, "tpot_mean_ms": 55.95, "tpot_p50_ms": 53.9, "per_req_tok_s_mean": 18.1, "completion_tokens": 4096, "approx_batch_wall_s": 34.531, "aggregate_tok_s": 118.62, "ttft_mean_s": 1.135}
+metrics_c1
+drafts 676 draft_tokens 4732 accepted_tokens 1371 mean_acceptance_length 3.0281 draft_acceptance_rate 0.2897
+per_position_acceptance 0:0.790 1:0.487 2:0.309 3:0.192 4:0.127 5:0.078 6:0.044
+metrics_c8
+drafts 1385 draft_tokens 9695 accepted_tokens 2713 mean_acceptance_length 2.9588 draft_acceptance_rate 0.2798
+per_position_acceptance 0:0.776 1:0.482 2:0.303 3:0.178 4:0.114 5:0.065 6:0.042
+prefix_vs_s1a
+{
+  "code": {
+    "common_prefix_chars_all": 517,
+    "lengths": [
+      1139,
+      1165
+    ]
+  },
+  "essay": {
+    "common_prefix_chars_all": 50,
+    "lengths": [
+      467,
+      452
+    ]
+  },
+  "json": {
+    "common_prefix_chars_all": 239,
+    "lengths": [
+      654,
+      650
+    ]
+  },
+  "math": {
+    "common_prefix_chars_all": 549,
+    "lengths": [
+      653,
+      653
+    ]
+  }
+}
+prefix_vs_s1b
+{
+  "code": {
+    "common_prefix_chars_all": 517,
+    "lengths": [
+      1139,
+      1165
+    ]
+  },
+  "essay": {
+    "common_prefix_chars_all": 50,
+    "lengths": [
+      467,
+      452
+    ]
+  },
+  "json": {
+    "common_prefix_chars_all": 239,
+    "lengths": [
+      654,
+      650
+    ]
+  },
+  "math": {
+    "common_prefix_chars_all": 549,
+    "lengths": [
+      653,
+      653
+    ]
+  }
+}

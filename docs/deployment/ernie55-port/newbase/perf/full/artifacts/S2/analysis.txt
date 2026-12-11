@@ -1,0 +1,71 @@
+decode
+{"file": "decode_c1.jsonl", "n": 4, "tpot_mean_ms": 12.78, "tpot_p50_ms": 12.57, "per_req_tok_s_mean": 79.58, "completion_tokens": 2048, "approx_batch_wall_s": 8.14, "aggregate_tok_s": 251.6, "ttft_mean_s": 0.476}
+{"file": "decode_c8.jsonl", "n": 8, "tpot_mean_ms": 50.62, "tpot_p50_ms": 48.94, "per_req_tok_s_mean": 19.95, "completion_tokens": 4096, "approx_batch_wall_s": 30.094, "aggregate_tok_s": 136.11, "ttft_mean_s": 1.162}
+metrics_c1
+drafts 780 draft_tokens 2340 accepted_tokens 1268 mean_acceptance_length 2.6256 draft_acceptance_rate 0.5419
+per_position_acceptance 0:0.801 1:0.513 2:0.312
+metrics_c8
+drafts 1551 draft_tokens 4653 accepted_tokens 2549 mean_acceptance_length 2.6435 draft_acceptance_rate 0.5478
+per_position_acceptance 0:0.808 1:0.518 2:0.318
+prefix_vs_s1a
+{
+  "code": {
+    "common_prefix_chars_all": 120,
+    "lengths": [
+      1061,
+      1165
+    ]
+  },
+  "essay": {
+    "common_prefix_chars_all": 50,
+    "lengths": [
+      461,
+      452
+    ]
+  },
+  "json": {
+    "common_prefix_chars_all": 178,
+    "lengths": [
+      639,
+      650
+    ]
+  },
+  "math": {
+    "common_prefix_chars_all": 549,
+    "lengths": [
+      653,
+      653
+    ]
+  }
+}
+prefix_vs_s1b
+{
+  "code": {
+    "common_prefix_chars_all": 120,
+    "lengths": [
+      1061,
+      1165
+    ]
+  },
+  "essay": {
+    "common_prefix_chars_all": 50,
+    "lengths": [
+      461,
+      452
+    ]
+  },
+  "json": {
+    "common_prefix_chars_all": 178,
+    "lengths": [
+      639,
+      650
+    ]
+  },
+  "math": {
+    "common_prefix_chars_all": 549,
+    "lengths": [
+      653,
+      653
+    ]
+  }
+}

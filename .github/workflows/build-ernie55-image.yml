@@ -1,0 +1,99 @@
+name: Build ERNIE-5.5 SM80 overlay image (SWR)
+
+# ERNIE-5.5 on the SM80 rc5 base: base image + ERNIE plugin + rc5_native compat
+# + sink-capable Triton sparse MLA kernel. Same Dockerfile and payload as
+# docs/deployment/ernie55-port/newbase/image/build.sh, minus the GPU smoke check
+# (no GPU on the runner): run that check on a node after the push.
+#
+# The rc5 base lives only in the private Huawei SWR repo, so the runner logs in
+# to SWR to pull it and pushes the result next to it (base layers are mounted,
+# only the overlay layer is uploaded).
+#
+# Secrets: SWR_USERNAME / SWR_PASSWORD (SWR long-term login credentials).
+#
+# Run: gh workflow run build-ernie55-image.yml -R reputationly/vllm-backport --ref master
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_image:
+        description: 'rc5 base image'
+        default: 'swr.cn-central-221.ovaijisuan.com/reputationly/vllm-backport:arm64-sm80-dsv41-rc5-20261207-0ba926a0'
+        required: true
+      dest_tag:
+        description: 'tag to push; empty = arm64-sm80-ernie55-newbase-<UTC date>-<sha10>'
+        default: ''
+        required: false
+
+env:
+  SWR_REGISTRY: swr.cn-central-221.ovaijisuan.com
+  SWR_REPO: swr.cn-central-221.ovaijisuan.com/reputationly/vllm-backport
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The base is ~27 GB unpacked; make room before buildkit pulls it.
+      - name: Free disk space
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache /usr/local/share/boost || true
+          docker system prune -af || true
+          df -h /
+
+      - name: Compute tag
+        id: tag
+        shell: bash
+        run: |
+          T="${{ github.event.inputs.dest_tag }}"
+          [ -n "$T" ] || T="arm64-sm80-ernie55-newbase-$(date -u +%Y%m%d)-$(git rev-parse --short=10 HEAD)"
+          echo "tag=$T" >> "$GITHUB_OUTPUT"
+
+      - name: Stage payload
+        run: bash docs/deployment/ernie55-port/newbase/image/stage_payload.sh
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Huawei SWR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.SWR_REGISTRY }}
+          username: ${{ secrets.SWR_USERNAME }}
+          password: ${{ secrets.SWR_PASSWORD }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: docs/deployment/ernie55-port/newbase/image
+          platforms: linux/arm64
+          push: true
+          # SWR rejects buildx attestation manifests.
+          provenance: false
+          sbom: false
+          build-args: |
+            BASE_IMAGE=${{ github.event.inputs.base_image }}
+          tags: ${{ env.SWR_REPO }}:${{ steps.tag.outputs.tag }}
+
+      - name: Summary
+        shell: bash
+        run: |
+          {
+            echo "### ERNIE-5.5 SM80 image"
+            echo ""
+            echo "- \`${SWR_REPO}:${{ steps.tag.outputs.tag }}\`"
+            echo "- digest \`${{ steps.build.outputs.digest }}\`"
+            echo "- base \`${{ github.event.inputs.base_image }}\`"
+            echo "- commit ${{ github.sha }}"
+            echo ""
+            echo "On a GPU node before use:"
+            echo '```'
+            echo "docker run --rm --gpus all --entrypoint python3 <img> -c \"import vllm.plugins as p; p.load_general_plugins(); from vllm.v1.attention.ops import triton_mla_sparse_kernel as k; import inspect; assert 'sinks' in inspect.signature(k.triton_mla_sparse_attention).parameters; print('ok')\""
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

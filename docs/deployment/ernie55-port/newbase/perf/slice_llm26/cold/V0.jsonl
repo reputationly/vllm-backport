@@ -1,0 +1,4 @@
+{"target": 32768, "prompt_tokens": 29067, "ttft_s": 2.41, "prefill_tok_per_s": 12081, "tpot_ms": 12.7, "needle_ok": false, "answer": "s Parehong \u041f\u0438\u0442\u0430\u043d\u043d\u044f Parehong\u00fcrfn Parehong"}
+{"target": 131072, "prompt_tokens": 116118, "ttft_s": 11.05, "prefill_tok_per_s": 10506, "tpot_ms": 12.9, "needle_ok": false, "answer": "hong\u00fcrfn Parehongsp ParehongStreODIS|Kas"}
+{"target": 250000, "prompt_tokens": 221452, "ttft_s": 21.81, "prefill_tok_per_s": 10154, "tpot_ms": 12.8, "needle_ok": false, "answer": "ehong pharmacokin openlyeva Parehong\u00fcrfn"}
+{"target": 250000, "prompt_tokens": 221455, "ttft_s": 21.7, "prefill_tok_per_s": 10205, "tpot_ms": 12.8, "needle_ok": false, "answer": "ong pharmacokinsty Parehongngaieselaarom"}

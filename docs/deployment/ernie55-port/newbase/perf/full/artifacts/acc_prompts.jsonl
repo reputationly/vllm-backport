@@ -1,0 +1,60 @@
+{"prompt": "The history of computing shows that cost per operation, not raw speed, decides which problems become practical."}
+{"prompt": "在一个分布式系统里，最难的部分从来不是吞吐，而是让所有节点对同一份历史达成一致。"}
+{"prompt": "A train leaves at 9:40 and arrives at 13:10; how many minutes is the trip? Answer:"}
+{"prompt": "请用一句话解释光合作用："}
+{"prompt": "def quicksort(xs):\n    if len(xs) <= 1:\n        return xs\n    pivot = xs[len(xs)//2]\n    return"}
+{"prompt": "The capital of Australia is Canberra, and the capital of Canada is"}
+{"prompt": "在合同法里，不可抗力条款通常需要满足三个条件：不可预见、不可避免、不可克服。"}
+{"prompt": "SELECT name, salary FROM employees WHERE department = 'engineering' ORDER BY"}
+{"prompt": "Rainfall in temperate zones depends on warm ocean currents, prevailing winds and"}
+{"prompt": "写一个 Python 函数，输入列表并返回其中的最大值："}
+{"prompt": "MoE 模型在推理时的瓶颈通常不是算力，而是每步需要读取的专家权重字节数，因此量化收益主要来自"}
+{"prompt": "The replication protocol must handle leader election, log truncation and snapshot"}
+{"prompt": "The history of computing shows that cost per operation, not raw speed, decides which problems become practical."}
+{"prompt": "在一个分布式系统里，最难的部分从来不是吞吐，而是让所有节点对同一份历史达成一致。"}
+{"prompt": "A train leaves at 9:40 and arrives at 13:10; how many minutes is the trip? Answer:"}
+{"prompt": "请用一句话解释光合作用："}
+{"prompt": "def quicksort(xs):\n    if len(xs) <= 1:\n        return xs\n    pivot = xs[len(xs)//2]\n    return"}
+{"prompt": "The capital of Australia is Canberra, and the capital of Canada is"}
+{"prompt": "在合同法里，不可抗力条款通常需要满足三个条件：不可预见、不可避免、不可克服。"}
+{"prompt": "SELECT name, salary FROM employees WHERE department = 'engineering' ORDER BY"}
+{"prompt": "Rainfall in temperate zones depends on warm ocean currents, prevailing winds and"}
+{"prompt": "写一个 Python 函数，输入列表并返回其中的最大值："}
+{"prompt": "MoE 模型在推理时的瓶颈通常不是算力，而是每步需要读取的专家权重字节数，因此量化收益主要来自"}
+{"prompt": "The replication protocol must handle leader election, log truncation and snapshot"}
+{"prompt": "The history of computing shows that cost per operation, not raw speed, decides which problems become practical."}
+{"prompt": "在一个分布式系统里，最难的部分从来不是吞吐，而是让所有节点对同一份历史达成一致。"}
+{"prompt": "A train leaves at 9:40 and arrives at 13:10; how many minutes is the trip? Answer:"}
+{"prompt": "请用一句话解释光合作用："}
+{"prompt": "def quicksort(xs):\n    if len(xs) <= 1:\n        return xs\n    pivot = xs[len(xs)//2]\n    return"}
+{"prompt": "The capital of Australia is Canberra, and the capital of Canada is"}
+{"prompt": "在合同法里，不可抗力条款通常需要满足三个条件：不可预见、不可避免、不可克服。"}
+{"prompt": "SELECT name, salary FROM employees WHERE department = 'engineering' ORDER BY"}
+{"prompt": "Rainfall in temperate zones depends on warm ocean currents, prevailing winds and"}
+{"prompt": "写一个 Python 函数，输入列表并返回其中的最大值："}
+{"prompt": "MoE 模型在推理时的瓶颈通常不是算力，而是每步需要读取的专家权重字节数，因此量化收益主要来自"}
+{"prompt": "The replication protocol must handle leader election, log truncation and snapshot"}
+{"prompt": "The history of computing shows that cost per operation, not raw speed, decides which problems become practical."}
+{"prompt": "在一个分布式系统里，最难的部分从来不是吞吐，而是让所有节点对同一份历史达成一致。"}
+{"prompt": "A train leaves at 9:40 and arrives at 13:10; how many minutes is the trip? Answer:"}
+{"prompt": "请用一句话解释光合作用："}
+{"prompt": "def quicksort(xs):\n    if len(xs) <= 1:\n        return xs\n    pivot = xs[len(xs)//2]\n    return"}
+{"prompt": "The capital of Australia is Canberra, and the capital of Canada is"}
+{"prompt": "在合同法里，不可抗力条款通常需要满足三个条件：不可预见、不可避免、不可克服。"}
+{"prompt": "SELECT name, salary FROM employees WHERE department = 'engineering' ORDER BY"}
+{"prompt": "Rainfall in temperate zones depends on warm ocean currents, prevailing winds and"}
+{"prompt": "写一个 Python 函数，输入列表并返回其中的最大值："}
+{"prompt": "MoE 模型在推理时的瓶颈通常不是算力，而是每步需要读取的专家权重字节数，因此量化收益主要来自"}
+{"prompt": "The replication protocol must handle leader election, log truncation and snapshot"}
+{"prompt": "The history of computing shows that cost per operation, not raw speed, decides which problems become practical."}
+{"prompt": "在一个分布式系统里，最难的部分从来不是吞吐，而是让所有节点对同一份历史达成一致。"}
+{"prompt": "A train leaves at 9:40 and arrives at 13:10; how many minutes is the trip? Answer:"}
+{"prompt": "请用一句话解释光合作用："}
+{"prompt": "def quicksort(xs):\n    if len(xs) <= 1:\n        return xs\n    pivot = xs[len(xs)//2]\n    return"}
+{"prompt": "The capital of Australia is Canberra, and the capital of Canada is"}
+{"prompt": "在合同法里，不可抗力条款通常需要满足三个条件：不可预见、不可避免、不可克服。"}
+{"prompt": "SELECT name, salary FROM employees WHERE department = 'engineering' ORDER BY"}
+{"prompt": "Rainfall in temperate zones depends on warm ocean currents, prevailing winds and"}
+{"prompt": "写一个 Python 函数，输入列表并返回其中的最大值："}
+{"prompt": "MoE 模型在推理时的瓶颈通常不是算力，而是每步需要读取的专家权重字节数，因此量化收益主要来自"}
+{"prompt": "The replication protocol must handle leader election, log truncation and snapshot"}

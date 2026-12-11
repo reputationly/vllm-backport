@@ -1,0 +1,15 @@
+date=2026-12-11T01:33:01Z
+docker
+promtail-external swr.cn-central-221.ovaijisuan.com/whcs-fae/promtail:2.8.3-arm Up 2 days
+mooncake_client swr.cn-central-221.ovaijisuan.com/reputationly/vllm-backport:arm64-sm80-dsv41-rc5-20261207-0ba926a0 Up 2 days
+gpustack-worker-2.2.3 crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com/reputationly/gpustack:lx2v-dev Up 3 days
+nvidia
+0, 00000000:02:00.0, 4 MiB
+1, 00000000:81:00.0, 4 MiB
+2, 00000000:82:00.0, 4 MiB
+nvsmi_rc=0
+pci01
+01:00.0 3D controller: NVIDIA Corporation GA100 [A100 PCIe 40GB] (rev ff)
+hung_remove_proc
+    PID STAT WCHAN                     CMD
+1255093 Rs   -                         bash -c set -x; test -e /sys/bus/pci/devices/0000:01:00.0/remove && echo 1 > /sys/bus/pci/devices/0000:01:00.0/remove; sleep 2; echo 1 > /sys/bus/pci/rescan; sleep 5; lspci -s 01:00.0 2>&1; nvidia-smi --query-gpu=index,memory.used --format=csv,noheader 2>&1 | head -8

@@ -1,0 +1,16 @@
+V1
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+V2_init
+[ernie-compat] indexer shardq -> token-sharded prefill with top-k gather-back
+V2_exchange
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[512, 512, 512, 512]
+V4
+(APIServer pid=11257) INFO 12-11 02:21:02 [startup.py:96] non-default args: {'model_tag': '/root/Models/ERNIE-5.5-Slice8', 'host': '10.0.0.218', 'port': 19880, 'model': '/root/Models/ERNIE-5.5-Slice8', 'trust_remote_code': True, 'dtype': 'bfloat16', 'max_model_len': 262144, 'quantization': 'experts_int8', 'served_model_name': ['slice8'], 'distributed_executor_backend': 'mp', 'tensor_parallel_size': 4, 'block_size': 256, 'gpu_memory_utilization': 0.85, 'kv_cache_dtype': 'fp8', 'kv_cache_dtype_skip_layers': ['7'], 'max_num_batched_tokens': 8192, 'max_num_seqs': 16}
+V5_vha
+[ernie-compat] vha all-reduce payload -> bf16 (fp32 compute preserved)
+V5_shardq
+[ernie-compat] indexer shardq exchange: num_tokens_per_rank=[2047, 2048, 2048, 2048]
+V5_args
+(APIServer pid=12877) INFO 12-11 02:25:30 [startup.py:96] non-default args: {'model_tag': '/root/Models/ERNIE-5.5-Slice8', 'host': '10.0.0.218', 'port': 19880, 'model': '/root/Models/ERNIE-5.5-Slice8', 'trust_remote_code': True, 'dtype': 'bfloat16', 'max_model_len': 262144, 'quantization': 'experts_int8', 'served_model_name': ['slice8'], 'distributed_executor_backend': 'mp', 'tensor_parallel_size': 4, 'block_size': 256, 'gpu_memory_utilization': 0.85, 'kv_cache_dtype': 'fp8', 'kv_cache_dtype_skip_layers': ['7'], 'max_num_batched_tokens': 8192, 'max_num_seqs': 16}
+profile
+(APIServer pid=14379) INFO 12-11 02:30:27 [wrapper.py:794] Torch profiler enabled. AsyncLLM CPU traces will be collected under /root/ernie_perf/prof
