@@ -221,7 +221,12 @@ ARG PYTORCH_NIGHTLY
 # Install build and runtime dependencies, including PyTorch
 # Check whether to install torch nightly instead of release for this build
 ARG UV_CONSTRAINTS_FILE
-COPY ${UV_CONSTRAINTS_FILE} /etc/uv-constraints.txt
+COPY ${UV_CONSTRAINTS_FILE} /tmp/uv-constraints.txt
+# The NCCL override (/etc/uv-overrides.txt) only exists on the runtime side;
+# here torch keeps its own NCCL pin, so drop NCCL from the constraints.
+RUN (grep -v '^nvidia-nccl-cu' /tmp/uv-constraints.txt || true) \
+        > /etc/uv-constraints.txt \
+    && rm /tmp/uv-constraints.txt
 ENV UV_CONSTRAINT=/etc/uv-constraints.txt PIP_CONSTRAINT=/etc/uv-constraints.txt
 
 # tilelang builds from source on aarch64 and its CMake step needs z3-solver
