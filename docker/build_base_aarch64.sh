@@ -75,6 +75,19 @@ GET_PIP_URL="${GET_PIP_URL:-}"
 # DEADSNAKES_GPGKEY_URL,Dockerfile 两个分支都不会走 —— 直接跳过
 # add-apt-repository,python3.12 由 noble 的 main 仓提供(24.04 自带 3.12)。
 DEADSNAKES_MIRROR_URL="${DEADSNAKES_MIRROR_URL:-}"
+PYTORCH_CUDA_INDEX_BASE_URL="${PYTORCH_CUDA_INDEX_BASE_URL:-}"
+FLASHINFER_INDEX_BASE_URL="${FLASHINFER_INDEX_BASE_URL:-}"
+RUSTUP_DIST_SERVER="${RUSTUP_DIST_SERVER:-}"
+RUSTUP_UPDATE_ROOT="${RUSTUP_UPDATE_ROOT:-}"
+CARGO_REGISTRY_MIRROR="${CARGO_REGISTRY_MIRROR:-}"
+# 替换 Dockerfile 里写死的 pypi.org 兜底源(隔离网内不通),空格分隔可给多个。
+PYPI_EXTRA_INDEX_URLS="${PYPI_EXTRA_INDEX_URLS:-}"
+# flashinfer cubin 预取要访问外网,隔离网内设 false。
+FLASHINFER_PREFETCH_CUBINS="${FLASHINFER_PREFETCH_CUBINS:-}"
+# 额外的锁版本包(--no-deps 安装),空格分隔。
+EXTRA_PYPI_PACKAGES="${EXTRA_PYPI_PACKAGES:-}"
+# uv 约束文件(构建上下文内的路径),用来把依赖锁到某个已有镜像的 pip freeze。
+UV_CONSTRAINTS_FILE="${UV_CONSTRAINTS_FILE:-}"
 
 # 上游 arm64 CI 用 max_jobs=16 / nvcc_threads=4;fork 自己的 docker-publish.yml
 # 用 nvcc_threads=1 配按内存算出的 max_jobs。默认跟 fork,内存富裕可调到 2~4。
@@ -106,8 +119,11 @@ MAX_JOBS="${MAX_JOBS:-$(( MEM_GB / 4 ))}"
 SHORT_SHA="$(git rev-parse --short=8 HEAD)"
 BUILD_TIME="$(date -u +%Y%m%d-%H%M)"
 ARCH_SLUG="$(echo "${TORCH_CUDA_ARCH_LIST}" | tr -d ' .' | sed 's/^/sm/')"
-VERSION_TAG="arm64-${ARCH_SLUG}-base-${BUILD_TIME}-${SHORT_SHA}"
-FLOATING_TAG="arm64-${ARCH_SLUG}-base"
+VERSION_TAG="${VERSION_TAG:-arm64-${ARCH_SLUG}-base-${BUILD_TIME}-${SHORT_SHA}}"
+# 显式设成空(FLOATING_TAG=)则不打浮动 tag,避免覆盖 app 流水线在用的底座。
+FLOATING_TAG="${FLOATING_TAG-arm64-${ARCH_SLUG}-base}"
+TAG_ARGS=(--tag "${ACR_REPO}:${VERSION_TAG}")
+[ -n "${FLOATING_TAG}" ] && TAG_ARGS+=(--tag "${ACR_REPO}:${FLOATING_TAG}")
 
 echo "=== base build ==="
 echo "  build base: ${BUILD_BASE_IMAGE}"
@@ -115,7 +131,7 @@ echo "  arch list : ${TORCH_CUDA_ARCH_LIST}  (tag slug ${ARCH_SLUG})"
 echo "  max_jobs  : ${MAX_JOBS}  (cores ${CORES}, mem ${MEM_GB}GB), nvcc_threads ${NVCC_THREADS}"
 echo "  commit    : $(git rev-parse HEAD)"
 echo "  target    : ${BUILD_TARGET}"
-echo "  tags      : ${VERSION_TAG} / ${FLOATING_TAG}"
+echo "  tags      : ${VERSION_TAG} ${FLOATING_TAG:+/ ${FLOATING_TAG}}"
 echo
 
 # 早失败优于编到一半才发现基座不对。
@@ -188,6 +204,14 @@ fi
   && EXTRA_ARGS+=(--build-arg "RUSTUP_UPDATE_ROOT=${RUSTUP_UPDATE_ROOT}")
 [ -n "${CARGO_REGISTRY_MIRROR}" ] \
   && EXTRA_ARGS+=(--build-arg "CARGO_REGISTRY_MIRROR=${CARGO_REGISTRY_MIRROR}")
+[ -n "${PYPI_EXTRA_INDEX_URLS}" ] \
+  && EXTRA_ARGS+=(--build-arg "PYPI_EXTRA_INDEX_URLS=${PYPI_EXTRA_INDEX_URLS}")
+[ -n "${FLASHINFER_PREFETCH_CUBINS}" ] \
+  && EXTRA_ARGS+=(--build-arg "FLASHINFER_PREFETCH_CUBINS=${FLASHINFER_PREFETCH_CUBINS}")
+[ -n "${EXTRA_PYPI_PACKAGES}" ] \
+  && EXTRA_ARGS+=(--build-arg "EXTRA_PYPI_PACKAGES=${EXTRA_PYPI_PACKAGES}")
+[ -n "${UV_CONSTRAINTS_FILE}" ] \
+  && EXTRA_ARGS+=(--build-arg "UV_CONSTRAINTS_FILE=${UV_CONSTRAINTS_FILE}")
 
 docker buildx build \
   --file docker/Dockerfile \
@@ -204,25 +228,24 @@ docker buildx build \
   --label "io.vllm-backport.base-commit=$(git rev-parse HEAD)" \
   --label "io.vllm-backport.torch-cuda-arch-list=${TORCH_CUDA_ARCH_LIST}" \
   --label "io.vllm-backport.build-base-image=${BUILD_BASE_IMAGE}" \
-  --tag "${ACR_REPO}:${VERSION_TAG}" \
-  --tag "${ACR_REPO}:${FLOATING_TAG}" \
+  "${TAG_ARGS[@]}" \
   "${OUTPUT_ARGS[@]}" \
   .
 
 echo
 echo "=== 完成 ==="
 echo "  ${ACR_REPO}:${VERSION_TAG}"
-echo "  ${ACR_REPO}:${FLOATING_TAG}"
+if [ -n "${FLOATING_TAG}" ]; then echo "  ${ACR_REPO}:${FLOATING_TAG}"; fi
 if [ "${PUSH}" != "1" ]; then
   echo
   echo "镜像只在本地。推送:"
   echo "  docker login ${ACR_REGISTRY}"
   echo "  docker push ${ACR_REPO}:${VERSION_TAG}"
-  echo "  docker push ${ACR_REPO}:${FLOATING_TAG}"
+  if [ -n "${FLOATING_TAG}" ]; then echo "  docker push ${ACR_REPO}:${FLOATING_TAG}"; fi
 fi
 echo
 echo "下一步:"
-echo "  1) 跑 'Sync base image (ACR -> Docker Hub)' 流水线,base_tag=${FLOATING_TAG}"
+echo "  1) 跑 'Sync base image (ACR -> Docker Hub)' 流水线,base_tag=${FLOATING_TAG:-${VERSION_TAG}}"
 echo "     (国外 runner 拉 Docker Hub 比拉上海 ACR 快一个量级)"
 echo "  2) 之后改 Python/Triton 只需跑 build-arm64-app.yml"
 echo "  3) 有卡的话先冒烟:"

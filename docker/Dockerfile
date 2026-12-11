@@ -83,6 +83,10 @@ ARG UV_EXTRA_INDEX_URL=${PIP_EXTRA_INDEX_URL}
 # PyTorch provides its own indexes for standard and nightly builds
 ARG PYTORCH_CUDA_INDEX_BASE_URL=https://download.pytorch.org/whl
 
+# Space-separated PyPI indexes appended after the PyTorch index. Override in
+# networks that cannot reach pypi.org (for example with local PEP 503 mirrors).
+ARG PYPI_EXTRA_INDEX_URLS=https://pypi.org/simple
+
 # PIP supports multiple authentication schemes, including keyring
 # By parameterizing the PIP_KEYRING_PROVIDER variable and setting it to
 # disabled by default, we allow third-party to use keyring authentication for
@@ -95,6 +99,12 @@ ARG UV_KEYRING_PROVIDER=${PIP_KEYRING_PROVIDER}
 
 # Flag enables built-in KV-connector dependency libs into docker images
 ARG INSTALL_KV_CONNECTORS=false
+
+# Constraints file (path in the build context) applied to every uv and pip
+# install on both the builder and runtime side; it stays set in the image.
+# Pin it to an existing image's `pip list --format=freeze` to reproduce that
+# image's dependency set.
+ARG UV_CONSTRAINTS_FILE=docker/constraints/none.txt
 
 #################### BASE BUILD IMAGE ####################
 # prepare basic build environment
@@ -201,6 +211,7 @@ ENV VLLM_ENABLE_CUDA_COMPATIBILITY=0
 # Install PyTorch and core CUDA dependencies
 # This is ~2GB and rarely changes
 ARG PYTORCH_CUDA_INDEX_BASE_URL
+ARG PYPI_EXTRA_INDEX_URLS
 
 WORKDIR /workspace
 
@@ -209,6 +220,15 @@ ARG PYTORCH_NIGHTLY
 
 # Install build and runtime dependencies, including PyTorch
 # Check whether to install torch nightly instead of release for this build
+ARG UV_CONSTRAINTS_FILE
+COPY ${UV_CONSTRAINTS_FILE} /etc/uv-constraints.txt
+ENV UV_CONSTRAINT=/etc/uv-constraints.txt PIP_CONSTRAINT=/etc/uv-constraints.txt
+
+# tilelang builds from source on aarch64 and its CMake step needs z3-solver
+# importable in the target env.
+RUN --mount=type=cache,target=/opt/uv/cache \
+    uv pip install --python /opt/venv/bin/python3 "z3-solver>=4.13.0"
+
 COPY requirements/common.txt requirements/common.txt
 COPY requirements/cuda.txt requirements/cuda.txt
 COPY tools/use_existing_torch.py tools/use_existing_torch.py
@@ -267,7 +287,7 @@ RUN --mount=type=cache,target=/opt/uv/cache \
         # torch build from the base image (for example cu130 in a cu129 image).
         uv pip install --python /opt/venv/bin/python3 -r requirements/cuda.txt \
         --index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu$(echo $CUDA_VERSION | cut -d. -f1,2 | tr -d '.') \
-        --extra-index-url https://pypi.org/simple \
+        $(printf -- '--extra-index-url %s ' ${PYPI_EXTRA_INDEX_URLS}) \
         --index-strategy unsafe-first-match; \
     fi
 
@@ -347,6 +367,16 @@ COPY tools/build_rust.sh tools/build_rust.sh
 # (rustc spawns enough concurrent processes to hit RLIMIT_NOFILE otherwise).
 ENV CARGO_BUILD_JOBS=4
 
+# Optional rustup/crates.io mirrors for networks without direct access.
+ARG RUSTUP_DIST_SERVER
+ARG RUSTUP_UPDATE_ROOT
+ARG CARGO_REGISTRY_MIRROR
+RUN if [ -n "${CARGO_REGISTRY_MIRROR}" ]; then \
+        mkdir -p "${CARGO_HOME:-/root/.cargo}" && \
+        printf '[source.crates-io]\nreplace-with = "mirror"\n[source.mirror]\nregistry = "%s"\n' \
+            "${CARGO_REGISTRY_MIRROR}" > "${CARGO_HOME:-/root/.cargo}/config.toml"; \
+    fi
+
 # BuildKit can run this stage in parallel with csrc-build. Keep Rust on a
 # separate local sccache daemon while sharing the same remote cache backend.
 ENV SCCACHE_SERVER_PORT=4227
@@ -382,6 +412,7 @@ ARG INSTALL_RUBIN_PRERELEASE
 ARG PIP_INDEX_URL UV_INDEX_URL
 ARG PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL
 ARG PYTORCH_CUDA_INDEX_BASE_URL
+ARG PYPI_EXTRA_INDEX_URLS
 
 # We can specify the standard or nightly build of PyTorch
 ARG PYTORCH_NIGHTLY
@@ -414,7 +445,7 @@ RUN --mount=type=cache,target=/opt/uv/cache \
         echo "Installing build requirements..." \
         && uv pip install --python /opt/venv/bin/python3 -r requirements/build/cuda.txt \
         --index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu$(echo $CUDA_VERSION | cut -d. -f1,2 | tr -d '.') \
-        --extra-index-url https://pypi.org/simple \
+        $(printf -- '--extra-index-url %s ' ${PYPI_EXTRA_INDEX_URLS}) \
         --index-strategy unsafe-first-match; \
     fi
 
@@ -535,8 +566,14 @@ COPY tools/ep_kernels/patches /tmp/patches
 ARG DEEPEP_COMMIT_HASH=a56d6156febcd9976e55adc85b5155bfac9f28f8
 ARG NVSHMEM_VER
 ARG NCCL_VERSION
+# DeepEP only targets Hopper/Blackwell; set false for e.g. sm80-only images.
+ARG INSTALL_EP_KERNELS=true
 RUN --mount=type=cache,target=/opt/uv/cache \
     mkdir -p /tmp/ep_kernels_workspace/dist && \
+    if [ "${INSTALL_EP_KERNELS}" != "true" ]; then \
+        echo "INSTALL_EP_KERNELS=${INSTALL_EP_KERNELS}: skipping DeepEP"; \
+        exit 0; \
+    fi && \
     CUDA_MAJOR=$(echo $CUDA_VERSION | cut -d. -f1) && \
     if [ -n "$NCCL_VERSION" ]; then \
         echo "nvidia-nccl-cu${CUDA_MAJOR}==${NCCL_VERSION}" \
@@ -567,6 +604,7 @@ ARG INSTALL_RUBIN_PRERELEASE
 ARG PIP_INDEX_URL UV_INDEX_URL
 ARG PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL
 ARG PYTORCH_CUDA_INDEX_BASE_URL
+ARG PYPI_EXTRA_INDEX_URLS
 
 # We can specify the standard or nightly build of PyTorch
 ARG PYTORCH_NIGHTLY
@@ -646,8 +684,8 @@ RUN sha256sum dist/*.whl > dist/wheel.sha256
 COPY --from=extensions-build /tmp/ep_kernels_workspace/dist /tmp/ep_kernels_workspace/dist
 
 # Record the EP kernels wheel checksum for the same cache-busting purpose.
-RUN sha256sum /tmp/ep_kernels_workspace/dist/*.whl \
-    > /tmp/ep_kernels_workspace/dist/wheels.sha256
+RUN find /tmp/ep_kernels_workspace/dist -maxdepth 1 -name '*.whl' \
+    -exec sha256sum {} + > /tmp/ep_kernels_workspace/dist/wheels.sha256
 
 # Check the size of the CUDA 13 wheel uploaded to PyPI
 COPY .buildkite/check-wheel-size.py check-wheel-size.py
@@ -678,9 +716,12 @@ ARG max_jobs=16
 ENV MAX_JOBS=${max_jobs}
 ARG nvcc_threads
 ENV NVCC_THREADS=$nvcc_threads
+ARG INSTALL_LMCACHE=false
 
 RUN --mount=type=cache,target=/opt/uv/cache \
-    git clone ${LMCACHE_REPO} /workspace/lmcache-src \
+    mkdir -p /workspace/lmcache-dist \
+    && if [ "$INSTALL_LMCACHE" != "true" ]; then exit 0; fi \
+    && git clone ${LMCACHE_REPO} /workspace/lmcache-src \
     && cd /workspace/lmcache-src \
     && git checkout ${LMCACHE_REF} \
     && uv pip install --python /opt/venv/bin/python3 pip -r requirements/build.txt \
@@ -694,6 +735,7 @@ FROM base AS dev
 ARG PIP_INDEX_URL UV_INDEX_URL
 ARG PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL
 ARG PYTORCH_CUDA_INDEX_BASE_URL
+ARG PYPI_EXTRA_INDEX_URLS
 
 # This timeout (in seconds) is necessary when installing some dependencies via uv since it's likely to time out
 # Reference: https://github.com/astral-sh/uv/pull/1694
@@ -735,7 +777,7 @@ RUN --mount=type=cache,target=/opt/uv/cache \
         echo "Installing dev requirements..." \
         && uv pip install --python /opt/venv/bin/python3 -r requirements/dev.txt \
         --index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu$(echo $CUDA_VERSION | cut -d. -f1,2 | tr -d '.') \
-        --extra-index-url https://pypi.org/simple \
+        $(printf -- '--extra-index-url %s ' ${PYPI_EXTRA_INDEX_URLS}) \
         --index-strategy unsafe-first-match; \
     fi
 
@@ -755,6 +797,9 @@ ARG DEADSNAKES_GPGKEY_URL
 ARG GET_PIP_URL
 
 ENV DEBIAN_FRONTEND=noninteractive
+ARG UV_CONSTRAINTS_FILE
+COPY ${UV_CONSTRAINTS_FILE} /etc/uv-constraints.txt
+ENV UV_CONSTRAINT=/etc/uv-constraints.txt PIP_CONSTRAINT=/etc/uv-constraints.txt
 WORKDIR /vllm-workspace
 
 
@@ -921,6 +966,7 @@ ENV VLLM_CUDA_COMPATIBILITY_PATH=/usr/local/cuda/compat
 # Install PyTorch and core CUDA dependencies
 # This is ~2GB and rarely changes
 ARG PYTORCH_CUDA_INDEX_BASE_URL
+ARG PYPI_EXTRA_INDEX_URLS
 COPY requirements/common.txt /tmp/common.txt
 COPY requirements/cuda.txt /tmp/requirements-cuda.txt
 RUN --mount=type=cache,target=/opt/uv/cache \
@@ -952,7 +998,7 @@ RUN --mount=type=cache,target=/opt/uv/cache \
         uv pip install --system \
             -r /tmp/requirements-cuda.txt \
             --index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu$(echo $CUDA_VERSION | cut -d. -f1,2 | tr -d '.') \
-            --extra-index-url https://pypi.org/simple \
+            $(printf -- '--extra-index-url %s ' ${PYPI_EXTRA_INDEX_URLS}) \
             --index-strategy unsafe-first-match; \
     fi && \
     rm /tmp/requirements-cuda.txt /tmp/common.txt
@@ -960,8 +1006,13 @@ RUN --mount=type=cache,target=/opt/uv/cache \
 # Install FlashInfer's precompiled kernels for all GPU architectures (the default).
 # `vllm download-kernels` wraps this command but vLLM is only installed in later
 # stages, and running it there would rebuild this large layer for every wheel.
+# Set FLASHINFER_PREFETCH_CUBINS=false where the cubin host is unreachable;
+# kernels are then fetched or JIT-compiled at run time.
+ARG FLASHINFER_PREFETCH_CUBINS=true
 RUN --mount=type=cache,target=/opt/pip/cache \
-    PIP_CACHE_DIR=/opt/pip/cache flashinfer download-kernels
+    if [ "${FLASHINFER_PREFETCH_CUBINS}" = "true" ]; then \
+        PIP_CACHE_DIR=/opt/pip/cache flashinfer download-kernels; \
+    fi
 
 # ============================================================
 # OPENAI API SERVER DEPENDENCIES
@@ -1004,6 +1055,7 @@ FROM vllm-runtime-base AS vllm-base
 ARG PIP_INDEX_URL UV_INDEX_URL
 ARG PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL
 ARG PYTORCH_CUDA_INDEX_BASE_URL
+ARG PYPI_EXTRA_INDEX_URLS
 ARG PIP_KEYRING_PROVIDER UV_KEYRING_PROVIDER
 
 # We can specify the standard or nightly build of PyTorch
@@ -1030,7 +1082,7 @@ RUN --mount=type=bind,from=build,src=/workspace/dist,target=/vllm-workspace/dist
         echo "Installing vLLM..." \
         && uv pip install --system dist/*.whl --verbose \
         --index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu$(echo $CUDA_VERSION | cut -d. -f1,2 | tr -d '.') \
-        --extra-index-url https://pypi.org/simple \
+        $(printf -- '--extra-index-url %s ' ${PYPI_EXTRA_INDEX_URLS}) \
         --index-strategy unsafe-first-match; \
     fi
 
@@ -1051,8 +1103,10 @@ ENV LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 COPY --from=build /tmp/ep_kernels_workspace/dist/wheels.sha256 /tmp/ep-kernels-wheels.sha256
 RUN --mount=type=bind,from=build,src=/tmp/ep_kernels_workspace/dist,target=/vllm-workspace/ep_kernels/dist \
     --mount=type=cache,target=/opt/uv/cache \
-    uv pip install --system ep_kernels/dist/*.whl --verbose \
-        --extra-index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu$(echo $CUDA_VERSION | cut -d. -f1,2 | tr -d '.')
+    if ls ep_kernels/dist/*.whl >/dev/null 2>&1; then \
+        uv pip install --system ep_kernels/dist/*.whl --verbose \
+            --extra-index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu$(echo $CUDA_VERSION | cut -d. -f1,2 | tr -d '.'); \
+    fi
 
 # CUDA image changed from /usr/local/nvidia to /usr/local/cuda in 12.8 but will
 # return to /usr/local/nvidia in 13.0 to allow container providers to mount drivers
@@ -1075,6 +1129,7 @@ ARG TARGETPLATFORM
 ARG PIP_INDEX_URL UV_INDEX_URL
 ARG PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL
 ARG PYTORCH_CUDA_INDEX_BASE_URL
+ARG PYPI_EXTRA_INDEX_URLS
 ARG PIP_KEYRING_PROVIDER UV_KEYRING_PROVIDER
 
 # This timeout (in seconds) is necessary when installing some dependencies via uv since it's likely to time out
@@ -1137,7 +1192,7 @@ RUN --mount=type=cache,target=/opt/uv/cache \
         && python3 tools/kv_connector_lock.py plan \
             requirements/test/kv_connectors_cuda.txt /tmp/kv-new.txt \
         # The NCCL UV_OVERRIDE would enter --require-hashes as an unhashed requirement.
-        && env -u UV_OVERRIDE uv pip install --system --require-hashes --no-deps \
+        && env -u UV_OVERRIDE -u UV_CONSTRAINT -u PIP_CONSTRAINT uv pip install --system --require-hashes --no-deps \
             -r /tmp/kv-new.txt \
         && uv pip freeze --system | sort > /tmp/kv-after.txt \
         && if comm -23 /tmp/kv-before.txt /tmp/kv-after.txt | grep .; then \
@@ -1163,7 +1218,7 @@ COPY requirements/test/quantization_deps_cuda.txt requirements/test/quantization
 RUN --mount=type=cache,target=/opt/uv/cache \
     if [ "${CUDA_VERSION%%.*}" = "13" ] && [ "$TARGETPLATFORM" != "linux/arm64" ]; then \
         # The NCCL UV_OVERRIDE would enter --require-hashes as an unhashed requirement.
-        env -u UV_OVERRIDE uv pip install --python python3 --require-hashes --no-deps \
+        env -u UV_OVERRIDE -u UV_CONSTRAINT -u PIP_CONSTRAINT uv pip install --python python3 --require-hashes --no-deps \
             --target /opt/quantization-deps -r requirements/test/quantization_deps_cuda.txt \
             --extra-index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu132; \
     fi \
@@ -1182,6 +1237,7 @@ ARG TARGETPLATFORM
 ARG PIP_INDEX_URL UV_INDEX_URL
 ARG PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL
 ARG PYTORCH_CUDA_INDEX_BASE_URL
+ARG PYPI_EXTRA_INDEX_URLS
 ARG PIP_KEYRING_PROVIDER UV_KEYRING_PROVIDER
 
 # We can specify the standard or nightly build of PyTorch
@@ -1204,7 +1260,7 @@ RUN --mount=type=bind,from=build,src=/workspace/dist,target=/vllm-workspace/dist
         echo "Installing vLLM..." \
         && uv pip install --system dist/*.whl --verbose \
         --index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu$(echo $CUDA_VERSION | cut -d. -f1,2 | tr -d '.') \
-        --extra-index-url https://pypi.org/simple \
+        $(printf -- '--extra-index-url %s ' ${PYPI_EXTRA_INDEX_URLS}) \
         --index-strategy unsafe-first-match; \
     fi
 
@@ -1214,10 +1270,12 @@ ENV LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 COPY --from=build /tmp/ep_kernels_workspace/dist/wheels.sha256 /tmp/ep-kernels-wheels.sha256
 RUN --mount=type=bind,from=build,src=/tmp/ep_kernels_workspace/dist,target=/vllm-workspace/ep_kernels/dist \
     --mount=type=cache,target=/opt/uv/cache \
-    uv pip install --system ep_kernels/dist/*.whl --verbose \
-        --index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu$(echo $CUDA_VERSION | cut -d. -f1,2 | tr -d '.') \
-        --extra-index-url https://pypi.org/simple \
-        --index-strategy unsafe-first-match
+    if ls ep_kernels/dist/*.whl >/dev/null 2>&1; then \
+        uv pip install --system ep_kernels/dist/*.whl --verbose \
+            --index-url ${PYTORCH_CUDA_INDEX_BASE_URL}/cu$(echo $CUDA_VERSION | cut -d. -f1,2 | tr -d '.') \
+            $(printf -- '--extra-index-url %s ' ${PYPI_EXTRA_INDEX_URLS}) \
+            --index-strategy unsafe-first-match; \
+    fi
 
 # See the matching comment in the vllm-base stage.
 ENV LD_LIBRARY_PATH=/usr/local/nvidia/lib64:${LD_LIBRARY_PATH}
@@ -1362,6 +1420,14 @@ RUN --mount=type=cache,target=/opt/uv/cache \
         && lmcache --help > /dev/null; \
     fi; \
     rm -rf /tmp/lmcache-dist
+
+# Extra pinned packages installed without dependency resolution, e.g.
+# "mooncake-transfer-engine-cuda13==0.3.14 lmcache==0.5.9".
+ARG EXTRA_PYPI_PACKAGES=""
+RUN --mount=type=cache,target=/opt/uv/cache \
+    if [ -n "${EXTRA_PYPI_PACKAGES}" ]; then \
+        uv pip install --system --no-deps ${EXTRA_PYPI_PACKAGES}; \
+    fi
 
 # Mooncake registers GPU memory for RDMA via nvidia-peermem by default. Hosts
 # without that module loaded (e.g. GB200) must pass WITH_NVIDIA_PEERMEM=0 at run
