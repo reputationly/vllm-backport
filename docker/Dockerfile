@@ -1427,9 +1427,11 @@ RUN --mount=type=cache,target=/opt/uv/cache \
 # Extra pinned packages installed without dependency resolution, e.g.
 # "mooncake-transfer-engine-cuda13==0.3.14 lmcache==0.5.9".
 ARG EXTRA_PYPI_PACKAGES=""
+ARG PYPI_EXTRA_INDEX_URLS
 RUN --mount=type=cache,target=/opt/uv/cache \
     if [ -n "${EXTRA_PYPI_PACKAGES}" ]; then \
-        uv pip install --system --no-deps ${EXTRA_PYPI_PACKAGES}; \
+        uv pip install --system --no-deps ${EXTRA_PYPI_PACKAGES} \
+            $(printf -- '--extra-index-url %s ' ${PYPI_EXTRA_INDEX_URLS}); \
     fi
 
 # Mooncake registers GPU memory for RDMA via nvidia-peermem by default. Hosts
