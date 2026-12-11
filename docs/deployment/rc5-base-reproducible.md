@@ -93,3 +93,13 @@ docker/verify_rc5_base.sh \
 验收通过后,再用 "Sync base image (ACR -> Docker Hub)" 流水线同步到 Docker Hub。
 
 其他线上模型在各自做完性能验证之前,继续用原来的 rc5 镜像。
+
+## 构建记录
+
+2026-12-11,在 gpu12 上从 `870bc3853a` 构建:
+
+- 推送到 `crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com/reputationly/vllm-backport:arm64-sm80-base-rc5-0ba926a0`,manifest digest 为 `sha256:59a4d0e7b9fadaaede92de91b01db613a6eeccc70eb1f40c005380f9bff65f0f`。
+- `verify_rc5_base.sh` 五项全部 PASS。线上镜像里多出的 4973 个文件全是 macOS 的 `._*` 残留,已在比对时排除。
+- 在 A100 上冒烟通过:`rms_norm` 自定义算子误差为 0,`import mooncake, lmcache` 正常。
+
+构建中发现,`0ba926a00d` 上的 `rust/` 编译不过:replay 提交 `21cdd55553` 删掉了 `ChatMessage::Custom` 分支,但这个枚举其实有该成员。线上的 `vllm-rs` 是用还保留这个分支的快照编出来的,所以本分支 revert 了那个提交,让 `rust/` 和快照完全一致。
