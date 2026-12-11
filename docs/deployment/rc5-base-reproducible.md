@@ -22,7 +22,7 @@
 | `INSTALL_LMCACHE` | 是否从源码编 wtdcode/LMCache;为 false 时整个 lmcache-build 阶段跳过 | `false` |
 | `FLASHINFER_PREFETCH_CUBINS` | 是否预取 flashinfer cubin(要访问外网) | `false`(12-02 那次这一步实际也失败跳过了) |
 | `EXTRA_PYPI_PACKAGES` | 额外装的锁定版本包,带 `--no-deps` | mooncake 和 lmcache,版本同上 |
-| `UV_CONSTRAINTS_FILE` | 给所有 uv/pip 安装加约束文件 | `docker/constraints/rc5-arm64-sm80.txt` |
+| `UV_CONSTRAINTS_FILE` | 给运行时侧所有 uv/pip 安装加约束文件(builder 侧的 venv 不进镜像,不约束) | `docker/constraints/rc5-arm64-sm80.txt` |
 
 另外在安装 requirements 之前先装 `z3-solver`:tilelang 在 aarch64 上要从源码编,编译时需要它。12-02 那次的快照里也有这一步。
 

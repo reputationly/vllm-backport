@@ -101,9 +101,11 @@ ARG UV_KEYRING_PROVIDER=${PIP_KEYRING_PROVIDER}
 ARG INSTALL_KV_CONNECTORS=false
 
 # Constraints file (path in the build context) applied to every uv and pip
-# install on both the builder and runtime side; it stays set in the image.
-# Pin it to an existing image's `pip list --format=freeze` to reproduce that
-# image's dependency set.
+# install on the runtime side; it stays set in the image. Pin it to an
+# existing image's `pip list --format=freeze` to reproduce that image's
+# dependency set. The builder venv is not constrained: it holds build tools
+# and does not ship, and the system freeze includes apt-provided packages
+# that the PyTorch index cannot satisfy there.
 ARG UV_CONSTRAINTS_FILE=docker/constraints/none.txt
 
 #################### BASE BUILD IMAGE ####################
@@ -220,15 +222,6 @@ ARG PYTORCH_NIGHTLY
 
 # Install build and runtime dependencies, including PyTorch
 # Check whether to install torch nightly instead of release for this build
-ARG UV_CONSTRAINTS_FILE
-COPY ${UV_CONSTRAINTS_FILE} /tmp/uv-constraints.txt
-# The NCCL override (/etc/uv-overrides.txt) only exists on the runtime side;
-# here torch keeps its own NCCL pin, so drop NCCL from the constraints.
-RUN (grep -v '^nvidia-nccl-cu' /tmp/uv-constraints.txt || true) \
-        > /etc/uv-constraints.txt \
-    && rm /tmp/uv-constraints.txt
-ENV UV_CONSTRAINT=/etc/uv-constraints.txt PIP_CONSTRAINT=/etc/uv-constraints.txt
-
 # tilelang builds from source on aarch64 and its CMake step needs z3-solver
 # importable in the target env.
 RUN --mount=type=cache,target=/opt/uv/cache \
