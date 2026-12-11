@@ -5,7 +5,8 @@
 #
 # Checks (PASS/FAIL each):
 #   python-tree : sha256 of every non-binary file under the installed vllm
-#                 package (ignores *.so, __pycache__, _version.py and the stray
+#                 package (ignores *.so, the vllm-rs binary, __pycache__,
+#                 _version.py, and the macOS ._* files and stray
 #                 docker/docs/rust/tests/vllm-rs dirs that hand patching left in
 #                 the reference image)
 #   pip-list    : `pip list --format=freeze`, ignoring the vllm version line
@@ -24,8 +25,8 @@ run() {
 }
 
 PKG='PKG=$(python3 -c "import os,vllm;print(os.path.dirname(vllm.__file__))") && cd "$PKG"'
-TREE="${PKG}"' && find . -type f ! -name "*.so" ! -name "*.pyc" ! -path "*/__pycache__/*" \
-  ! -path "./_version.py" ! -path "./docker/*" ! -path "./docs/*" ! -path "./rust/*" \
+TREE="${PKG}"' && find . -type f ! -name "*.so" ! -name "*.pyc" ! -name "._*" \
+  ! -path "*/__pycache__/*" ! -path "./_version.py" ! -path "./vllm-rs" ! -path "./docker/*" ! -path "./docs/*" ! -path "./rust/*" \
   ! -path "./tests/*" ! -path "./vllm-rs/*" -print0 | sort -z | xargs -0 sha256sum'
 SOS="${PKG}"' && find . -name "*.so" ! -path "./vllm-rs/*" | sort'
 PIPS='pip list --format=freeze 2>/dev/null | grep -v "^vllm==" | sort'
