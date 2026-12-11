@@ -367,9 +367,12 @@ COPY tools/build_rust.sh tools/build_rust.sh
 ENV CARGO_BUILD_JOBS=4
 
 # Optional rustup/crates.io mirrors for networks without direct access.
+# CARGO_NET_GIT_FETCH_WITH_CLI=true makes cargo fetch git dependencies with
+# the git CLI, so git config such as url.<base>.insteadOf applies.
 ARG RUSTUP_DIST_SERVER
 ARG RUSTUP_UPDATE_ROOT
 ARG CARGO_REGISTRY_MIRROR
+ARG CARGO_NET_GIT_FETCH_WITH_CLI
 RUN if [ -n "${CARGO_REGISTRY_MIRROR}" ]; then \
         mkdir -p "${CARGO_HOME:-/root/.cargo}" && \
         printf '[source.crates-io]\nreplace-with = "mirror"\n[source.mirror]\nregistry = "%s"\n' \
@@ -397,6 +400,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
 
 # Relink with the exact Git-derived package version.
 FROM rust-build-cache AS rust-build
+ARG CARGO_NET_GIT_FETCH_WITH_CLI
 
 RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
     --mount=type=cache,target=/root/.cargo/git,sharing=locked \

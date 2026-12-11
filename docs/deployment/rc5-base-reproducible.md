@@ -18,6 +18,7 @@
 |---|---|---|
 | `PYPI_EXTRA_INDEX_URLS` | 替换写死的 `https://pypi.org/simple`,空格分隔可以给多个 | 本地 wheelhouse 和阿里云 |
 | `CARGO_REGISTRY_MIRROR` / `RUSTUP_DIST_SERVER` / `RUSTUP_UPDATE_ROOT` | rust 依赖走镜像源 | 阿里云 crates 和 rsproxy |
+| `CARGO_NET_GIT_FETCH_WITH_CLI` | cargo 的 git 依赖改用 git CLI 拉取,这样 `local/builder-gh` 里的 gh-proxy `insteadOf` 能生效(用 libgit2 直连 github 会 SSL 失败) | `true` |
 | `INSTALL_EP_KERNELS` | 是否编 DeepEP(只支持 Hopper/Blackwell) | `false` |
 | `INSTALL_LMCACHE` | 是否从源码编 wtdcode/LMCache;为 false 时整个 lmcache-build 阶段跳过 | `false` |
 | `FLASHINFER_PREFETCH_CUBINS` | 是否预取 flashinfer cubin(要访问外网) | `false`(12-02 那次这一步实际也失败跳过了) |
@@ -55,6 +56,7 @@ export PYPI_EXTRA_INDEX_URLS="http://10.0.0.169:8927/simple/ https://mirrors.ali
 export PYTORCH_CUDA_INDEX_BASE_URL=https://download.pytorch.org/whl
 export CARGO_REGISTRY_MIRROR=sparse+https://mirrors.aliyun.com/crates.io-index/
 export RUSTUP_DIST_SERVER=https://rsproxy.cn RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup
+export CARGO_NET_GIT_FETCH_WITH_CLI=true
 export UV_HTTP_TIMEOUT=600 UV_HTTP_RETRIES=10
 export INSTALL_LMCACHE=false INSTALL_EP_KERNELS=false FLASHINFER_PREFETCH_CUBINS=false
 export EXTRA_PYPI_PACKAGES="mooncake-transfer-engine-cuda13==0.3.14 lmcache==0.5.9"
