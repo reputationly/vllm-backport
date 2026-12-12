@@ -101,6 +101,223 @@ def _ernie_log(msg: str) -> None:
     print(f"[ernie-compat] {msg}", flush=True)
 
 
+def _install_stage_dump(module, name: str, outdir) -> None:
+    """Dump one call per stage for small, non-captured inputs."""
+
+    def hook(mod, args, kwargs, output):
+        if torch.cuda.is_current_stream_capturing():
+            return output
+        try:
+            probe = args[0] if args else None
+            if not torch.is_tensor(probe):
+                return output
+            tokens = int(probe.shape[0])
+            if tokens > 256:
+                return output
+            path = outdir / f"stage_{name}_last.pt"
+            ins = [
+                a.detach().float().cpu() if torch.is_tensor(a) else a for a in args
+            ]
+            if isinstance(output, tuple):
+                out = tuple(
+                    o.detach().float().cpu() if torch.is_tensor(o) else o
+                    for o in output
+                )
+            else:
+                out = output.detach().float().cpu() if torch.is_tensor(output) else output
+            torch.save({"in": ins, "out": out}, path)
+            _ernie_log(f"stage dumped: {name} T={tokens}")
+        except Exception as exc:
+            _ernie_log(f"stage {name} dump skipped: {type(exc).__name__}: {exc}")
+        return output
+
+    module.register_forward_hook(hook, with_kwargs=True)
+
+
+def _install_indexer_dump(layer, outdir) -> None:
+    """Record the indexer's internal tensors for offline comparison."""
+    indexer = getattr(layer, "indexer", None)
+    if indexer is None:
+        return
+    record: dict[str, torch.Tensor] = {}
+    path = outdir / "indexer_stages.pt"
+    min_tokens = int(os.getenv("ERNIE_DUMP_MIN_TOKENS", "8"))
+
+    def save(name, value) -> None:
+        if not torch.is_tensor(value):
+            return
+        if value.shape[0] < min_tokens:
+            return
+        record[name] = value.detach().float().cpu()
+        torch.save(record, path)
+
+    def wrap_module(module, name) -> None:
+        if module is None:
+            return
+        orig = module.forward
+
+        def forward(*a, **kw):
+            out = orig(*a, **kw)
+            tensor = out[0] if isinstance(out, tuple) else out
+            save(name, tensor)
+            return out
+
+        module.forward = forward
+
+    wrap_module(getattr(indexer, "wq_b", None), "wq_b_out")
+    wrap_module(getattr(indexer, "wk_weights_proj", None), "wk_weights_out")
+    wrap_module(getattr(indexer, "k_norm", None), "k_norm_out")
+
+    rope = getattr(indexer, "rotary_emb", None)
+    if rope is not None:
+        orig_rope = rope.forward
+
+        def rope_forward(positions, q_pe, k_pe):
+            save("rope_q_in", q_pe)
+            save("rope_k_in", k_pe)
+            q_out, k_out = orig_rope(positions, q_pe, k_pe)
+            save("rope_q_out", q_out)
+            save("rope_k_out", k_out)
+            save("rope_positions", positions)
+            return q_out, k_out
+
+        rope.forward = rope_forward
+
+    global hadamard_rows, per_token_group_quant_fp8
+    orig_had = hadamard_rows
+
+    def hadamard_rec(x):
+        out = orig_had(x)
+        save("hadamard_in_3d" if x.dim() == 3 else "hadamard_in_2d", x)
+        save("hadamard_out_3d" if x.dim() == 3 else "hadamard_out_2d", out)
+        return out
+
+    hadamard_rows = hadamard_rec
+
+    orig_quant = per_token_group_quant_fp8
+
+    def quant_rec(x, *a, **kw):
+        out = orig_quant(x, *a, **kw)
+        vals, scales = out[0], out[1]
+        save("fp8_vals", vals)
+        save("fp8_scales", scales)
+        return out
+
+    per_token_group_quant_fp8 = quant_rec
+    _ernie_log("indexer internals recorder installed")
+
+
+def _install_dump_hook(layer) -> None:
+    """Dump a DSA layer's inputs/outputs and sparse-kernel tensors."""
+    import pathlib
+
+    if getattr(layer, "_ernie_dumped", False):
+        return
+    layer._ernie_dumped = True
+    outdir = pathlib.Path(os.getenv("ERNIE_DUMP_DIR", "/tmp/dump7"))
+    outdir.mkdir(parents=True, exist_ok=True)
+    overwrite = os.getenv("ERNIE_DUMP_OVERWRITE") == "1"
+
+    def hook(module, args, kwargs, output):
+        if not overwrite and (outdir / "done").exists():
+            return output
+        hidden_states = kwargs.get("hidden_states", args[1] if len(args) > 1 else None)
+        positions = kwargs.get("positions", args[0] if args else None)
+        if hidden_states is None or positions is None:
+            return output
+        min_tokens = int(os.getenv("ERNIE_DUMP_MIN_TOKENS", "8"))
+        if not torch.is_tensor(hidden_states) or hidden_states.shape[0] < min_tokens:
+            return output
+        if not torch.is_tensor(positions) or int(positions.max()) < min_tokens:
+            return output
+        torch.save(
+            {
+                "hidden_states": hidden_states.detach().float().cpu(),
+                "positions": positions.detach().cpu(),
+                "out": output.detach().float().cpu(),
+                "attn_sink": module.attn_sink.detach().float().cpu(),
+                "indexer_raw": (
+                    module.indexer.indexer_op.topk_indices_buffer[
+                        : hidden_states.shape[0]
+                    ].detach().cpu()
+                    if getattr(module, "indexer", None) is not None
+                    and getattr(module.indexer, "indexer_op", None) is not None
+                    else None
+                ),
+                "topk": (
+                    module.indexer.topk_indices_buffer[
+                        : hidden_states.shape[0]
+                    ].detach().cpu()
+                    if getattr(module, "indexer", None) is not None
+                    and getattr(module.indexer, "topk_indices_buffer", None) is not None
+                    else None
+                ),
+            },
+            outdir / "layer7.pt",
+        )
+        if not overwrite:
+            (outdir / "done").write_text("1")
+        _ernie_log(f"dumped layer7 to {outdir}")
+        return output
+
+    layer.register_forward_hook(hook, with_kwargs=True)
+
+    impl = layer.mla_attn.impl
+    orig_kernel = impl._forward_bf16_kv
+
+    def recording_kernel(q, kv_rows, topk_indices_global, attn_metadata):
+        out = orig_kernel(q, kv_rows, topk_indices_global, attn_metadata)
+        kernel_path = outdir / "kernel.pt"
+        if torch.cuda.is_current_stream_capturing():
+            return out
+        if (kernel_path.exists() and not overwrite) or q.shape[0] < 16:
+            return out
+        try:
+            unique_idx = torch.unique(topk_indices_global[topk_indices_global >= 0])
+            payload = {
+                "q": q.detach().float().cpu(),
+                "kv_unique": kv_rows[unique_idx].detach().cpu(),
+                "kv_unique_idx": unique_idx.detach().cpu(),
+                "kv_num_rows": int(kv_rows.shape[0]),
+                "topk_max": int(topk_indices_global.max()),
+                "topk_min": int(topk_indices_global[topk_indices_global >= 0].min()),
+                "topk": topk_indices_global.detach().cpu(),
+                "sinks": (
+                    None
+                    if getattr(impl, "sinks", None) is None
+                    else impl.sinks.detach().float().cpu()
+                ),
+                "out": out.detach().float().cpu(),
+                "scale": float(impl.softmax_scale),
+            }
+            torch.save(payload, kernel_path)
+            _ernie_log(f"dumped sparse-MLA kernel tensors to {kernel_path}")
+        except Exception as exc:
+            _ernie_log(f"kernel dump skipped: {type(exc).__name__}: {exc}")
+        return out
+
+    impl._forward_bf16_kv = recording_kernel
+
+    if os.getenv("ERNIE_DUMP_INDEXER") == "1":
+        _install_indexer_dump(layer, outdir)
+
+    stages = (
+        "fused_qkv_a_proj",
+        "q_a_layernorm",
+        "q_b_proj",
+        "kv_a_layernorm",
+        "rotary_emb",
+        "o_gate",
+        "vha",
+        "wo_b",
+    )
+    for name in stages:
+        module = getattr(layer, name, None)
+        if module is not None:
+            _install_stage_dump(module, name, outdir)
+    _ernie_log("dump hook installed on DSA layer (module + kernel + stages)")
+
+
 def verify_ernie_sinks() -> None:
     for layer in _DSA_LAYERS:
         impl = getattr(getattr(layer, "mla_attn", None), "impl", None)
@@ -1082,6 +1299,8 @@ class Ernie5_5DSAAttention(nn.Module):
             f"equal={torch.equal(getattr(impl, 'sinks', self.attn_sink), self.attn_sink)}"
         )
         _apply_ernie_fault(self)
+        if os.getenv("ERNIE_DUMP_LAYER7") == "1":
+            _install_dump_hook(self)
 
     def forward(
         self,
