@@ -27,6 +27,7 @@ from typing import Any, Literal, TypeVar, cast
 
 import torch
 import zmq
+from packaging.version import InvalidVersion, Version
 
 import vllm.envs as envs
 from vllm.config import ModelConfig, VllmConfig, get_layers_from_vllm_config
@@ -1634,11 +1635,56 @@ def _reused_transfer_engine() -> SharedMooncakeTransferEngine:
     return shared
 
 
+# The dummy client only learned to register external (device) buffers and stage
+# them into its own host buffer in 0.3.14; 0.3.13 can map shared memory only.
+MIN_MOONCAKE_DEVICE_BUFFER_VERSION = "0.3.14"
+
+
+def _mooncake_runtime_version() -> Version | None:
+    """Return the installed mooncake store client version, if importable."""
+    from importlib import metadata
+
+    for dist in ("mooncake-transfer-engine-cuda13", "mooncake-transfer-engine"):
+        try:
+            raw = metadata.version(dist)
+        except metadata.PackageNotFoundError:
+            continue
+        try:
+            return Version(raw)
+        except InvalidVersion:
+            continue
+    return None
+
+
 class MooncakeStoreWorker:
     """Worker-side component for MooncakeStoreConnector."""
 
-    # Bare workers built with __new__ in tests read this default.
+    @staticmethod
+    def _load_get_budget_bytes(store_config: MooncakeStoreConfig) -> int | None:
+        """Byte cap per GET batch, or None to fetch a request in one GET."""
+        if store_config.enable_offload:
+            return DEFAULT_MOONCAKE_DISK_STAGING_BUFFER_BYTES
+        if store_config.mode == "dummy":
+            return envs.VLLM_MOONCAKE_DUMMY_GET_MAX_BYTES
+        return None
+
+    # Bare workers built with __new__ in tests read these defaults.
     _reuse_pd_transfer_engine: bool = False
+    _dummy_mode: bool = False
+
+    @staticmethod
+    def _reject_host_staging(extra_config: dict[str, Any]) -> None:
+        """Reject the deprecated vLLM-side staging layer."""
+        enabled = extra_config.get("host_staging", False)
+        if isinstance(enabled, str):
+            enabled = enabled.strip().lower() in ("1", "true", "yes")
+        if enabled:
+            raise ValueError(
+                "Mooncake host_staging is no longer supported: the store "
+                "client already stages device KV through its own host buffer. "
+                "Remove host_staging/host_staging_bytes from "
+                "kv_connector_extra_config."
+            )
 
     @staticmethod
     def _create_mem_pool(
@@ -1721,6 +1767,7 @@ class MooncakeStoreWorker:
             self.kv_role in ("kv_producer", "kv_both") or self.save_decode_cache
         )
         self.load_async = extra_config.get("load_async", True)
+        self._reject_host_staging(extra_config)
         # Mirrors MooncakeStoreConnector._capacity_only.
         self._capacity_only = (
             self.kv_role == "kv_consumer"
@@ -1740,12 +1787,27 @@ class MooncakeStoreWorker:
         # this client to the MooncakeConnector TransferEngine in this process
         # instead of creating a second one inside setup().
         store_config = MooncakeStoreConfig.load_from_config()
+        self._dummy_mode = store_config.mode == "dummy"
+        if self._dummy_mode:
+            version = _mooncake_runtime_version()
+            if version is None or version < Version(MIN_MOONCAKE_DEVICE_BUFFER_VERSION):
+                raise ValueError(
+                    "Mooncake dummy mode needs mooncake-transfer-engine >= "
+                    f"{MIN_MOONCAKE_DEVICE_BUFFER_VERSION} to register device KV "
+                    f"buffers; found {'unknown' if version is None else version}."
+                )
+
         # Validate and create the custom memory pool before initializing the
         # store so failures cannot leak a partially initialized store handle.
         self._mem_pool = self._create_mem_pool(extra_config, model_config)
         self._reuse_pd_transfer_engine = (
             extra_config.get("reuse_pd_transfer_engine") is True
         )
+        if self._dummy_mode and self._reuse_pd_transfer_engine:
+            raise ValueError(
+                "reuse_pd_transfer_engine is not supported in dummy mode: the "
+                "dummy client owns the transfer engine"
+            )
         shared_engine: Any | None = None
         if self._reuse_pd_transfer_engine:
             shared = _reused_transfer_engine()
@@ -1818,10 +1880,8 @@ class MooncakeStoreWorker:
                 "may exceed the owner DirectIO budget."
             )
 
-        self.disk_offload_buffer_budget_bytes = (
-            DEFAULT_MOONCAKE_DISK_STAGING_BUFFER_BYTES
-            if store_config.enable_offload
-            else None
+        self.disk_offload_buffer_budget_bytes = self._load_get_budget_bytes(
+            store_config
         )
 
         # Start lookup server on rank 0 for scheduler-side prefix queries
@@ -2360,6 +2420,11 @@ class MooncakeStoreWorker:
 
         self.num_blocks = self._kv_cache_config.num_blocks
         use_group_regions = self._kv_cache_config.hisparse_host_num_blocks is not None
+        if self._dummy_mode and use_group_regions:
+            raise NotImplementedError(
+                "Mooncake dummy mode does not support HiSparse host-resident KV "
+                "regions yet"
+            )
         register_kv = not self._reuse_pd_transfer_engine
         if not register_kv:
             logger.info(
