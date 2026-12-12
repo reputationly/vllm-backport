@@ -133,6 +133,7 @@ DEFAULT_BREAKABLE_CUDAGRAPH_ARCHITECTURES = frozenset(
         "MuseSparkForConditionalGeneration",
         "Qwen4ExpForCausalLM",
         "Qwen4ExpForConditionalGeneration",
+        "Qwen4MoeForConditionalGeneration",
         "Qwen4ExpMTP",
         "Step5ForCausalLM",
         "Step5ForConditionalGeneration",
@@ -1576,6 +1577,9 @@ class VllmConfig:
             if not model_has_engram_layers(model_config):
                 return
             self.engram_config = EngramConfig()
+            # Legacy env alias, only when no --engram-config is given.
+            if envs.is_set("VLLM_PLE_CPU_OFFLOAD"):
+                self.engram_config.cpu_offload = envs.VLLM_PLE_CPU_OFFLOAD
         self.engram_config.verify_model_config(model_config)
         self.engram_config.resolve_dp_shared_memory(self.parallel_config, model_config)
         self.engram_config.verify_parallel_config(self.parallel_config)
@@ -1586,6 +1590,7 @@ class VllmConfig:
             in (
                 "Qwen4ExpForCausalLM",
                 "Qwen4ExpForConditionalGeneration",
+                "Qwen4MoeForConditionalGeneration",
             )
         ):
             if self.parallel_config.use_ubatching:

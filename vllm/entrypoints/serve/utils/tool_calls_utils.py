@@ -42,6 +42,9 @@ def resolve_finish_reason(
     engine_finish_reason: str | None,
     request: ChatCompletionRequest | None,
     tool_calls_made: bool,
+    *,
+    profiled: bool = False,
+    legacy_functions: bool = False,
 ) -> str:
     """Map the engine finish reason to the OpenAI chat `finish_reason`.
 
@@ -49,7 +52,13 @@ def resolve_finish_reason(
     calls, the engine stopped on its own (a `length` cut stays visible so
     clients can tell a truncated call from a complete one) and the caller did
     not force a single named tool, for which OpenAI reports `stop`.
+
+    A model served under a vendor API profile (`profiled`) reports
+    `tool_calls` whenever the choice carries tool calls, matching its hosted
+    API; `legacy_functions` selects the legacy `function_call` spelling.
     """
+    if profiled and tool_calls_made:
+        return "function_call" if legacy_functions else "tool_calls"
     finish_reason = engine_finish_reason or "stop"
     forced_named_tool = request is not None and isinstance(
         request.tool_choice, ChatCompletionNamedToolChoiceParam

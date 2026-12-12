@@ -42,6 +42,11 @@ from vllm.entrypoints.openai.chat_completion.protocol import (
     ChatCompletionStreamResponse,
     ChatMessage,
 )
+from vllm.entrypoints.openai.chat_completion.sampling_policy import (
+    policy_for,
+    profile_gate_enabled as vendor_profile_enabled,
+    set_active_profile,
+)
 from vllm.entrypoints.openai.chat_completion.stream_processor import (
     ChatStreamProcessor,
 )
@@ -182,6 +187,10 @@ class OpenAIServingChat(GenerateBaseServing):
         self.enable_force_include_usage = enable_force_include_usage
         self.enable_per_request_metrics = enable_per_request_metrics
         self.default_sampling_params = self.model_config.get_diff_sampling_param()
+        self.sampling_policy = policy_for(self.model_config)
+        # One model per process, so the request gate can read the profile from
+        # module state instead of threading it through every validator.
+        set_active_profile(self.sampling_policy)
         mc = self.model_config
         self.override_max_tokens = (
             self.default_sampling_params.get("max_tokens")
@@ -210,6 +219,10 @@ class OpenAIServingChat(GenerateBaseServing):
             .with_defaults(self.default_chat_template_kwargs)
             .chat_template_kwargs
         )
+
+    @staticmethod
+    def _vendor_state_of(request: ChatCompletionRequest):
+        return getattr(request, "_vendor_state", None)
 
     def _make_parser(
         self,
@@ -380,6 +393,7 @@ class OpenAIServingChat(GenerateBaseServing):
                 sampling_params = request.to_sampling_params(
                     max_tokens,
                     self.default_sampling_params,
+                    sampling_policy=self.sampling_policy,
                 )
 
             self._log_inputs(
@@ -563,6 +577,8 @@ class OpenAIServingChat(GenerateBaseServing):
                         self._make_parser(request, tokenizer, chat_template_kwargs),
                         enable_auto_tools=self.enable_auto_tools,
                         parser_cls=self.parser_cls,
+                        policy=self.sampling_policy,
+                        vendor_state=self._vendor_state_of(request),
                     )
                     for _ in range(num_choices)
                 ]
@@ -573,6 +589,8 @@ class OpenAIServingChat(GenerateBaseServing):
                         None,
                         enable_auto_tools=self.enable_auto_tools,
                         parser_cls=None,
+                        policy=self.sampling_policy,
+                        vendor_state=self._vendor_state_of(request),
                     )
                     for _ in range(num_choices)
                 ]
@@ -732,6 +750,11 @@ class OpenAIServingChat(GenerateBaseServing):
                         output.finish_reason,
                         res.prompt_token_ids,
                     )
+                    if processor.take_abort_request() and output.finish_reason is None:
+                        # ``max_tokens`` caps the answer only for this profile
+                        # (design D2): stop the engine instead of generating
+                        # past the budget and truncating the text afterwards.
+                        await self.engine_client.abort(request_id)
 
                     if (
                         self.enable_per_request_metrics
@@ -997,11 +1020,97 @@ class OpenAIServingChat(GenerateBaseServing):
         created_time = int(time.time())
         final_res: RequestOutput | None = None
 
+        # ``max_tokens`` caps the answer only for profiles that declare it
+        # (design D2). The engine runs with DELTA output in that case, so the
+        # chunks have to be aggregated here and the engine aborted as soon as
+        # the answer budget is spent.
+        state = getattr(request, "_vendor_state", None)
+        policy = self.sampling_policy
+        body_limit = None
+        if (
+            policy is not None
+            and policy.answer_only_max_tokens
+            and state is not None
+            and state.thinking
+        ):
+            body_limit = state.body_limit
+        answer_counter = (
+            self._make_parser(
+                request, tokenizer, self._effective_chat_template_kwargs(request)
+            )
+            if body_limit is not None and self.parser_cls is not None
+            else None
+        )
+        generated: dict[int, list[int]] = {}
+        prompt_logprobs = None
+        answer_tokens: dict[int, int] = {}
+        answer_started: dict[int, bool] = {}
+        budget_spent = False
+        last_res: RequestOutput | None = None
+
         try:
             async for res in result_generator:
-                final_res = res
+                if body_limit is None:
+                    final_res = res
+                    continue
+                last_res = res
+                if budget_spent:
+                    # The engine is aborting; drop the tail it still emits.
+                    continue
+                if final_res is None:
+                    final_res = res
+                    prompt_logprobs = res.prompt_logprobs
+                    if answer_counter is not None and res.prompt_token_ids is not None:
+                        answer_counter.set_prompt_token_ids(res.prompt_token_ids)
+                else:
+                    final_res.add(res, aggregate=True)
+                for output in res.outputs:
+                    index = output.index
+                    delta_ids = as_list(output.token_ids)
+                    if not delta_ids:
+                        continue
+                    # Count incrementally: recounting the whole generation on
+                    # every chunk is quadratic in the thinking length.
+                    if not answer_started.get(index, answer_counter is None):
+                        if answer_counter is not None and not answer_counter.is_reasoning_end(
+                            list(delta_ids)
+                        ):
+                            continue
+                        answer_started[index] = True
+                        if answer_counter is not None:
+                            delta_ids = answer_counter.extract_content_ids(
+                                list(delta_ids)
+                            )
+                    answer_tokens[index] = answer_tokens.get(index, 0) + len(delta_ids)
+                    if answer_tokens[index] >= body_limit:
+                        budget_spent = True
+                if budget_spent:
+                    await self.engine_client.abort(request_id)
         except asyncio.CancelledError:
             return self.create_error_response("Client disconnected")
+
+        if body_limit is not None and final_res is not None:
+            # DELTA mode hands prompt logprobs to the first chunk only, and
+            # ``RequestOutput.add`` does not merge finish-only payloads.
+            final_res.prompt_logprobs = prompt_logprobs
+            if last_res is not None:
+                for output in final_res.outputs:
+                    source = next(
+                        (o for o in last_res.outputs if o.index == output.index),
+                        None,
+                    )
+                    if source is None:
+                        continue
+                    if output.routed_experts is None:
+                        output.routed_experts = source.routed_experts
+                    if output.sampling_mask is None:
+                        output.sampling_mask = source.sampling_mask
+                    if output.spec_decode_metrics is None:
+                        output.spec_decode_metrics = source.spec_decode_metrics
+            if budget_spent:
+                for output in final_res.outputs:
+                    if output.finish_reason is None:
+                        output.finish_reason = "length"
 
         if final_res is None:
             return self.create_error_response(
@@ -1091,7 +1200,18 @@ class OpenAIServingChat(GenerateBaseServing):
                 message=message,
                 logprobs=logprobs,
                 finish_reason=resolve_finish_reason(
-                    output.finish_reason, request, bool(message.tool_calls)
+                    output.finish_reason,
+                    request,
+                    bool(message.tool_calls),
+                    profiled=self.sampling_policy is not None
+                    and vendor_profile_enabled(),
+                    legacy_functions=bool(
+                        getattr(
+                            getattr(request, "_vendor_state", None),
+                            "legacy_functions",
+                            False,
+                        )
+                    ),
                 ),
                 stop_reason=output.stop_reason,
                 token_ids=(

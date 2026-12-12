@@ -42,6 +42,12 @@ from vllm.entrypoints.generate.base.protocol import (
     validate_structural_tag_response_format,
     validate_structured_outputs_structural_tag,
 )
+from vllm.entrypoints.openai.chat_completion import sampling_policy as vendor
+from vllm.entrypoints.openai.chat_completion.sampling_policy import (
+    SamplingInputs,
+    VendorProfile,
+    VendorState,
+)
 from vllm.entrypoints.serve.engine.protocol import OpenAIBaseModel, UsageInfo
 from vllm.exceptions import VLLMValidationError
 from vllm.logger import init_logger
@@ -670,12 +676,89 @@ class ChatCompletionRequest(OpenAIBaseModel):
             return parser.is_reasoning_end(prompt_token_ids)
         return None
 
+    #: Thinking decision derived once from the raw request by the vendor gate
+    #: below, and read by the template/sampling stages.
+    _vendor_state: VendorState = PrivateAttr(
+        default_factory=lambda: VendorState(thinking=True)
+    )
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _vendor_profile_gate(cls, data: Any, handler: Any) -> Any:
+        """Apply the served model's hosted-API rules before any other check.
+
+        Runs before the ``mode="before"`` validators so that parameters the
+        hosted API accepts are not rejected by the generic OpenAI validation
+        first.
+        """
+        profile = vendor.ACTIVE_PROFILE
+        if (
+            profile is None
+            or not vendor.profile_gate_enabled()
+            or not isinstance(data, dict)
+        ):
+            return handler(data)
+        return handler(profile.gate(dict(data)))
+
+    def _vendor_state_inputs(self) -> dict[str, Any]:
+        """Request fields a profile's ``state`` hook needs, extras included."""
+        raw = dict(self.model_extra or {})
+        raw.update(
+            {
+                key: getattr(self, key)
+                for key in (
+                    "reasoning_effort",
+                    "enable_thinking",
+                    "max_tokens",
+                    "max_completion_tokens",
+                    "chat_template_kwargs",
+                )
+                if getattr(self, key, None) is not None
+            }
+        )
+        return raw
+
+    @model_validator(mode="after")
+    def _derive_vendor_state(self) -> "ChatCompletionRequest":
+        profile = vendor.ACTIVE_PROFILE
+        if profile is None or not vendor.profile_gate_enabled():
+            return self
+        raw = dict(self._vendor_state_inputs())
+        # The gate stashes the legacy-shape marker in ``model_extra``; keep it
+        # out of everything downstream.
+        if self.model_extra is not None:
+            self.model_extra.pop("_vendor_legacy_functions", None)
+        self._vendor_state = profile.state(raw)
+        return self
+
     def build_chat_params(
         self,
         default_template: str | None,
         default_template_content_format: ChatTemplateContentFormatOption,
         reasoning_effort_map: dict[str, str] | None = None,
     ) -> ChatParams:
+        return ChatParams(
+            chat_template=self.chat_template or default_template,
+            chat_template_content_format=default_template_content_format,
+            chat_template_kwargs=self.resolved_template_kwargs(reasoning_effort_map),
+            media_io_kwargs=self.media_io_kwargs,
+            # No-tools requests default to tool_choice="none" at the API
+            # layer. Collapse that default before rendering, so K3 emits a
+            # model-visible tool-choice instruction only for requests with a
+            # tools block.
+            tool_choice=self.tool_choice if self.tools else None,
+            parallel_tool_calls=self.parallel_tool_calls is not False,
+            response_format=self.response_format,
+        )
+
+    def resolved_template_kwargs(
+        self, reasoning_effort_map: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        """The chat-template kwargs actually passed to the template.
+
+        Single source of truth for `build_chat_params()` and for the sampling
+        semantics in `to_sampling_params()`.
+        """
         reasoning_effort = map_reasoning_effort(
             self.reasoning_effort, reasoning_effort_map
         )
@@ -687,6 +770,28 @@ class ChatCompletionRequest(OpenAIBaseModel):
             reasoning_effort=reasoning_effort,
         )
 
+        profile = vendor.ACTIVE_PROFILE
+        if profile is not None and vendor.profile_gate_enabled():
+            # The hosted API decides thinking on its own; the caller's
+            # chat_template_kwargs never reach the template.
+            state = self._vendor_state
+            extra_kwargs.pop("reasoning_effort", None)
+            if profile.thinking_style == "deepseek":
+                extra_kwargs["thinking"] = state.thinking
+                if state.effort is not None:
+                    extra_kwargs["reasoning_effort"] = state.effort
+            elif profile.thinking_style == "qwen":
+                extra_kwargs["enable_thinking"] = state.thinking
+                if state.effort is not None:
+                    extra_kwargs["reasoning_effort"] = state.effort
+            elif state.effort is not None:
+                extra_kwargs["reasoning_effort"] = state.effort
+            if profile.thinking_style == "always":
+                # MiniMax's gate already dropped the caller's kwargs; GLM-5.3
+                # has no such rule, so keep whatever it was given.
+                return merge_kwargs(self.chat_template_kwargs, extra_kwargs)
+            return merge_kwargs(None, extra_kwargs)
+
         # When reasoning is requested, activate thinking for models whose
         # chat templates require explicit opt-in (e.g., Gemma4 defaults
         # enable_thinking to false). For templates that don't declare the
@@ -694,23 +799,7 @@ class ChatCompletionRequest(OpenAIBaseModel):
         user_kwargs = self.chat_template_kwargs or {}
         if reasoning_effort is not None and "enable_thinking" not in user_kwargs:
             extra_kwargs["enable_thinking"] = reasoning_effort != "none"
-
-        return ChatParams(
-            chat_template=self.chat_template or default_template,
-            chat_template_content_format=default_template_content_format,
-            chat_template_kwargs=merge_kwargs(
-                self.chat_template_kwargs,
-                extra_kwargs,
-            ),
-            media_io_kwargs=self.media_io_kwargs,
-            # No-tools requests default to tool_choice="none" at the API
-            # layer. Collapse that default before rendering, so K3 emits a
-            # model-visible tool-choice instruction only for requests with a
-            # tools block.
-            tool_choice=self.tool_choice if self.tools else None,
-            parallel_tool_calls=self.parallel_tool_calls is not False,
-            response_format=self.response_format,
-        )
+        return merge_kwargs(self.chat_template_kwargs, extra_kwargs)
 
     def build_tok_params(self, model_config: ModelConfig) -> TokenizeParams:
         if self.max_completion_tokens is not None:
@@ -752,6 +841,88 @@ class ChatCompletionRequest(OpenAIBaseModel):
                 "temperature", self._DEFAULT_SAMPLING_PARAMS["temperature"]
             )
 
+        # Apply the model family's hosted sampling semantics (see
+        # sampling_policy.py); models without a policy are untouched.
+        policy = sampling_policy if envs.VLLM_VENDOR_SAMPLING_POLICY else None
+        answer_budget = False
+        thinking_token_budget = self.thinking_token_budget
+        if policy is not None:
+            if vendor.profile_gate_enabled() and vendor.ACTIVE_PROFILE is policy:
+                state = self._vendor_state
+            elif vendor.profile_gate_enabled():
+                # The caller passed a different policy than the process serves;
+                # derive the state for *this* policy instead of reusing one
+                # derived by another family's gate.
+                state = policy.state(self._vendor_state_inputs())
+            else:
+                # ``VLLM_VENDOR_API_PROFILE=0`` skips the gate, so nothing
+                # derived the thinking decision. Ask the template instead of
+                # assuming thinking, otherwise a request that renders in chat
+                # mode is sampled with thinking-mode knobs.
+                template_kwargs = self.resolved_template_kwargs()
+                state = VendorState(
+                    thinking=vendor.thinking_enabled(
+                        template_kwargs, policy.thinking_style
+                    ),
+                    effort=self.reasoning_effort,
+                )
+            resolved = policy.sampling(
+                SamplingInputs(
+                    temperature=float(sampling_params["temperature"]),
+                    top_p=float(sampling_params["top_p"]),
+                    top_k=int(getattr(self, "top_k", None) or 0),
+                    min_p=float(getattr(self, "min_p", None) or 0.0),
+                    repetition_penalty=float(
+                        getattr(self, "repetition_penalty", None) or 1.0
+                    ),
+                    presence_penalty=float(sampling_params["presence_penalty"] or 0.0),
+                    frequency_penalty=float(
+                        sampling_params["frequency_penalty"] or 0.0
+                    ),
+                    seed=self.seed,
+                    n=self.n or 1,
+                    thinking=state.thinking,
+                    effort=state.effort,
+                    specified=frozenset(
+                        key
+                        for key, value in (
+                            ("temperature", self.temperature),
+                            ("top_p", self.top_p),
+                            ("top_k", getattr(self, "top_k", None)),
+                            ("presence_penalty", self.presence_penalty),
+                        )
+                        if value is not None
+                    ),
+                )
+            )
+            sampling_params["temperature"] = resolved.temperature
+            sampling_params["top_p"] = resolved.top_p
+            sampling_params["top_k"] = resolved.top_k
+            sampling_params["min_p"] = resolved.min_p
+            sampling_params["repetition_penalty"] = resolved.repetition_penalty
+            sampling_params["presence_penalty"] = resolved.presence_penalty
+            sampling_params["frequency_penalty"] = resolved.frequency_penalty
+
+            # Qwen: ``max_tokens`` caps the answer only, thinking has its own
+            # budget (design D2). The engine limit covers both.
+            if (
+                policy.answer_only_max_tokens
+                and state.body_limit is not None
+                and state.thinking
+            ):
+                budget = (self.model_extra or {}).get("thinking_budget")
+                if budget is None:
+                    budget = {
+                        "low": 4096,
+                        "medium": 16384,
+                        "xhigh": 262144,
+                    }.get(state.effort or "", 131072)
+                thinking_token_budget = budget
+                max_tokens = max_tokens + budget
+                # With an answer-only budget the caller needs per-token output
+                # to know when the answer is complete, so the engine streams
+                # DELTA even for a non-streaming request.
+                answer_budget = True
         if (skip_special_tokens := self.skip_special_tokens) is None:
             skip_special_tokens = default_sampling_params.get(
                 "skip_special_tokens", True
@@ -780,6 +951,7 @@ class ChatCompletionRequest(OpenAIBaseModel):
         self,
         max_tokens: int,
         default_sampling_params: dict,
+        sampling_policy: VendorProfile | None = None,
     ) -> SamplingParams:
         # Priority: user -> server default -> OpenAI default
         sampling_params = {
@@ -839,13 +1011,15 @@ class ChatCompletionRequest(OpenAIBaseModel):
             spaces_between_special_tokens=self.spaces_between_special_tokens,
             include_stop_str_in_output=self.include_stop_str_in_output,
             output_kind=(
-                RequestOutputKind.DELTA if self.stream else RequestOutputKind.FINAL_ONLY
+                RequestOutputKind.DELTA
+                if (self.stream or answer_budget)
+                else RequestOutputKind.FINAL_ONLY
             ),
             stream_interval=self.stream_interval,
             structured_outputs=self.extract_structured_outputs(),
             logit_bias=self.logit_bias,
             bad_words=self.bad_words,
-            thinking_token_budget=self.thinking_token_budget,
+            thinking_token_budget=thinking_token_budget,
             allowed_token_ids=self.allowed_token_ids,
             extra_args=extra_args or None,
             skip_clone=True,  # Created fresh per request, safe to skip clone
