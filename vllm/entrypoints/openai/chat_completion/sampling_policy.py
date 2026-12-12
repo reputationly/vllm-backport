@@ -29,13 +29,9 @@ from vllm.logger import init_logger
 
 logger = init_logger(__name__)
 
-ThinkingStyle = Literal["deepseek", "qwen", "always"]
+ThinkingStyle = Literal["qwen"]
 
-_DEEPSEEK_EFFORTS = frozenset(
-    {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
-)
 _QWEN_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
-_MINIMAX_EFFORTS = frozenset({"minimal", "low", "medium", "high", "xhigh", "max"})
 
 
 # ---------------------------------------------------------------------------
@@ -207,156 +203,6 @@ def _allowed_escape_hatches() -> frozenset[str]:
         for item in envs.VLLM_VENDOR_API_PROFILE_ALLOW.split(",")
         if item.strip()
     )
-
-
-# ---------------------------------------------------------------------------
-# DeepSeek V4.1
-# ---------------------------------------------------------------------------
-
-
-def _deepseek_gate(data: dict[str, Any]) -> dict[str, Any]:
-    data = dict(data)
-    _drop_stream_options_without_stream(data)
-    _require_range(data, "temperature", 0.0, 2.0)
-    _require_range(
-        data,
-        "top_p",
-        0.0,
-        1.0,
-        low_open=True,
-        message="top_p must be in (0, 1]",
-    )
-    for key in ("presence_penalty", "frequency_penalty"):
-        _require_range(data, key, -2.0, 2.0)
-    for key in ("max_tokens", "max_completion_tokens"):
-        value = data.get(key)
-        if isinstance(value, int) and not isinstance(value, bool) and value < 1:
-            _reject(f"`{key}` must be at least 1", key, value)
-
-    top_logprobs = data.get("top_logprobs")
-    if (
-        isinstance(top_logprobs, int)
-        and not isinstance(top_logprobs, bool)
-        and (top_logprobs < 0 or top_logprobs > 20)
-    ):
-        _reject("top_logprobs must be in [0, 20]", "top_logprobs", top_logprobs)
-    if not data.get("logprobs"):
-        # The hosted API accepts ``top_logprobs`` on its own and ignores it.
-        _drop(data, "top_logprobs")
-
-    if data.get("logit_bias"):
-        _reject(
-            "Reasoning model does not support n > 1, logit_bias",
-            "logit_bias",
-        )
-
-    stop = _stop_list(data)
-    if len(stop) > 16:
-        _reject("stop must contain at most 16 strings", "stop", len(stop))
-
-    thinking_type = _thinking_type(data)
-    if thinking_type is not None and thinking_type not in {"enabled", "disabled"}:
-        _reject(
-            "The parameter `type` specified in the request are not valid: "
-            "invalid value",
-            "thinking.type",
-            thinking_type,
-        )
-
-    effort = data.get("reasoning_effort")
-    if isinstance(effort, str) and effort not in _DEEPSEEK_EFFORTS:
-        _reject(
-            f"`reasoning_effort` must be one of {sorted(_DEEPSEEK_EFFORTS)}",
-            "reasoning_effort",
-            effort,
-        )
-    if effort == "ultra":
-        data["reasoning_effort"] = "max"
-
-    _require_json_hint(
-        data,
-        "Prompt must contain the word 'json' in some form to use "
-        "'response_format' of type 'json_object'",
-    )
-
-    # The hosted API always answers with a single choice.
-    n = data.get("n")
-    if isinstance(n, int) and not isinstance(n, bool) and n != 1:
-        logger.info(
-            "vendor-profile[deepseek]: coercing n=%s to 1 (hosted API returns "
-            "a single choice)",
-            n,
-        )
-        data["n"] = 1
-
-    if data.get("tool_choice") == "none" and data.get("tools"):
-        _drop(data, "tools", "tool_choice")
-
-    allowed = _allowed_escape_hatches()
-    for key in (
-        "chat_template_kwargs",
-        "enable_thinking",
-        "top_k",
-        "min_p",
-        "repetition_penalty",
-        "seed",
-        "functions",
-        "function_call",
-    ):
-        if key not in allowed:
-            _drop(data, key)
-    return data
-
-
-def _deepseek_state(data: Mapping[str, Any]) -> VendorState:
-    thinking_type = _thinking_type(data)
-    effort = data.get("reasoning_effort")
-    if thinking_type is not None:
-        thinking = thinking_type != "disabled"
-        # ``thinking.type`` outranks ``reasoning_effort``; forwarding "none"
-        # would make the renderer drop thinking mode while the sampler still
-        # applies thinking-mode semantics.
-        if thinking and effort == "none":
-            effort = None
-    elif effort == "none":
-        thinking = False
-    else:
-        thinking = True
-    return VendorState(thinking=thinking, effort=effort if thinking else None)
-
-
-def _deepseek_sampling(inputs: SamplingInputs) -> SamplingInputs:
-    updates: dict[str, Any] = {
-        # The hosted API accepts but never applies these.
-        "top_k": -1,
-        "min_p": 0.0,
-        "repetition_penalty": 1.0,
-        "presence_penalty": 0.0,
-        "frequency_penalty": 0.0,
-        "seed": None,
-        "n": 1,
-    }
-    if inputs.thinking:
-        updates["temperature"] = 1.0
-        # Default 1.0 regardless of the model's generation_config (design 4.1),
-        # floored to 0.95 when the caller asks for less.
-        if "top_p" not in inputs.specified:
-            updates["top_p"] = 1.0
-        else:
-            updates["top_p"] = max(0.95, min(1.0, inputs.top_p))
-    else:
-        updates["top_p"] = 1.0
-    return replace(inputs, **updates)
-
-
-DEEPSEEK_V4 = VendorProfile(
-    name="deepseek-v4",
-    thinking_style="deepseek",
-    gate=_deepseek_gate,
-    sampling=_deepseek_sampling,
-    state=_deepseek_state,
-    min_stop_strings=16,
-)
 
 
 # ---------------------------------------------------------------------------
@@ -592,211 +438,19 @@ QWEN3_8 = VendorProfile(
 
 
 # ---------------------------------------------------------------------------
-# MiniMax M3.1
-# ---------------------------------------------------------------------------
-
-
-def _minimax_gate(data: dict[str, Any]) -> dict[str, Any]:
-    data = dict(data)
-    _drop_stream_options_without_stream(data)
-    # The hosted API accepts top_p=0 (measured 3/3) even though its error text
-    # advertises (0, 1]; only values outside [0, 1] are rejected.
-    _require_range(
-        data,
-        "top_p",
-        0.0,
-        1.0,
-        message="invalid params, param 'top_p' should be in (0,1] (2013)",
-    )
-    n = data.get("n")
-    if isinstance(n, int) and not isinstance(n, bool) and n > 1:
-        _reject(
-            "invalid params, model[MiniMax-M3.1-Flash] does not support n > 1 (2013)",
-            "n",
-            n,
-        )
-    thinking_type = _thinking_type(data)
-    if thinking_type == "disabled":
-        _reject(
-            'model "MiniMax-M3.1-Flash" requires adaptive thinking; '
-            'thinking.type="disabled" (including reasoning.effort=none) is not '
-            "allowed (2013)",
-            "thinking.type",
-            thinking_type,
-        )
-    if thinking_type is not None and thinking_type not in {
-        "enabled",
-        "adaptive",
-        "disabled",
-    }:
-        _reject(
-            "invalid params, `thinking.type` must be one of adaptive, enabled (2013)",
-            "thinking.type",
-            thinking_type,
-        )
-    effort = data.get("reasoning_effort")
-    if effort == "none":
-        _reject(
-            'invalid params, model "MiniMax-M3.1-Flash" requires adaptive '
-            "thinking; reasoning effort none is not allowed (2013)",
-            "reasoning_effort",
-            effort,
-        )
-    if isinstance(effort, str) and effort not in _MINIMAX_EFFORTS:
-        _reject(
-            f'invalid params, invalid reasoning_effort: "{effort}" '
-            "(allowed: low, medium, high, xhigh, max) (2013)",
-            "reasoning_effort",
-            effort,
-        )
-    if data.get("max_tokens") == 0:
-        _drop(data, "max_tokens")
-
-    # The model always splits reasoning out of the answer, so the vendor
-    # rejects an explicit opt-out (measured 3/3).
-    if data.get("reasoning_split") is False:
-        _reject(
-            'invalid params, model "MiniMax-M3.1-Flash" requires '
-            "reasoning_split=true (2013)",
-            "reasoning_split",
-            False,
-        )
-
-    # ``none`` is honoured (measured 3/3 against the vendor endpoint: no tool
-    # call, a plain answer). Every other value behaves like ``auto``.
-    if data.get("tool_choice") == "none" and data.get("tools"):
-        _drop(data, "tools", "tool_choice")
-    elif data.get("tool_choice") is not None and data.get("tool_choice") != "auto":
-        logger.info(
-            "vendor-profile[minimax]: rewriting tool_choice=%r to 'auto' "
-            "(hosted API only implements auto)",
-            data.get("tool_choice"),
-        )
-        data["tool_choice"] = "auto"
-
-    allowed = _allowed_escape_hatches()
-    for key in (
-        "stop",
-        "logprobs",
-        "top_logprobs",
-        "response_format",
-        "logit_bias",
-        "seed",
-        "top_k",
-        "min_p",
-        "repetition_penalty",
-        "presence_penalty",
-        "frequency_penalty",
-        "parallel_tool_calls",
-        "enable_thinking",
-        "chat_template_kwargs",
-        "functions",
-        "function_call",
-    ):
-        if key not in allowed:
-            _drop(data, key)
-    return data
-
-
-def _minimax_state(data: Mapping[str, Any]) -> VendorState:
-    effort = data.get("reasoning_effort") or "max"
-    if effort == "minimal":
-        effort = "low"
-    return VendorState(thinking=True, effort=effort)
-
-
-def _minimax_sampling(inputs: SamplingInputs) -> SamplingInputs:
-    # top_p is pinned to 0.95, but keep SamplingParams happy for top_p=0 callers.
-    return replace(
-        inputs,
-        temperature=1.0,
-        top_p=0.95 if inputs.top_p > 0 else 1e-6,
-        top_k=-1,
-        min_p=0.0,
-        repetition_penalty=1.0,
-        presence_penalty=0.0,
-        frequency_penalty=0.0,
-        seed=None,
-        n=1,
-    )
-
-
-MINIMAX_M3 = VendorProfile(
-    name="minimax-m3",
-    thinking_style="always",
-    gate=_minimax_gate,
-    sampling=_minimax_sampling,
-    state=_minimax_state,
-    min_stop_strings=0,
-)
-
-
-# ---------------------------------------------------------------------------
-# GLM-5.3
-# ---------------------------------------------------------------------------
-
-
-def _glm5_gate(data: dict[str, Any]) -> dict[str, Any]:
-    # No hosted-API request rules have been measured for GLM-5.3, so the
-    # request is passed through verbatim: this profile only restores the
-    # sampling clamp the family needs while thinking.
-    return dict(data)
-
-
-def _glm5_state(data: Mapping[str, Any]) -> VendorState:
-    effort = data.get("reasoning_effort")
-    return VendorState(
-        thinking=True,
-        effort=effort if isinstance(effort, str) else None,
-    )
-
-
-def _glm5_sampling(inputs: SamplingInputs) -> SamplingInputs:
-    # GLM-5.3 cannot stop thinking; the hosted API caps temperature at 1.0 and
-    # pins top_p to 0.95. Everything else is forwarded.
-    return replace(
-        inputs,
-        temperature=min(inputs.temperature, 1.0),
-        top_p=0.95,
-    )
-
-
-GLM5 = VendorProfile(
-    name="glm-5.3",
-    thinking_style="always",
-    gate=_glm5_gate,
-    sampling=_glm5_sampling,
-    state=_glm5_state,
-)
-
-
-# ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
 
 # (model_type) -> profile. model_type is checked first because it is present
 # on every config; architectures add the text-only aliases.
 _POLICIES: dict[str, VendorProfile] = {
-    "deepseek_v4": DEEPSEEK_V4,
-    "deepseek_v41": DEEPSEEK_V4,
-    "deepseek_v4_text": DEEPSEEK_V4,
-    "deepseek_v41_text": DEEPSEEK_V4,
-    "minimax_m3": MINIMAX_M3,
-    "minimax_m3_vl": MINIMAX_M3,
     "qwen4_exp": QWEN3_8,
     "qwen4_exp_text": QWEN3_8,
-    "glm5_next": GLM5,
 }
 
 _ARCHITECTURE_POLICIES: dict[str, VendorProfile] = {
-    "DeepseekV4ForCausalLM": DEEPSEEK_V4,
-    "DeepseekV41ForCausalLM": DEEPSEEK_V4,
-    "MiniMaxM3SparseForCausalLM": MINIMAX_M3,
-    "MiniMaxM3SparseForConditionalGeneration": MINIMAX_M3,
     "Qwen4ExpForCausalLM": QWEN3_8,
     "Qwen4ExpForConditionalGeneration": QWEN3_8,
-    "Glm5NextForCausalLM": GLM5,
-    "Glm5NextForConditionalGeneration": GLM5,
 }
 
 #: Profile of the model this process serves (one model per process).
@@ -853,21 +507,9 @@ def policy_for(model_config: Any) -> VendorProfile | None:
 
 
 def thinking_enabled(
-    template_kwargs: dict[str, Any], style: ThinkingStyle = "deepseek"
+    template_kwargs: dict[str, Any], style: ThinkingStyle = "qwen"
 ) -> bool:
-    """Fallback thinking detection for models without a profile."""
-    if style == "always":
-        return True
-    if style == "qwen":
-        if "enable_thinking" in template_kwargs:
-            return bool(template_kwargs["enable_thinking"])
-        return True
-    if "thinking" in template_kwargs or "enable_thinking" in template_kwargs:
-        enabled = bool(template_kwargs.get("thinking")) or bool(
-            template_kwargs.get("enable_thinking")
-        )
-    else:
-        enabled = True
-    if template_kwargs.get("reasoning_effort") == "none":
-        enabled = False
-    return enabled
+    """Fallback thinking detection when the request gate is disabled."""
+    if "enable_thinking" in template_kwargs:
+        return bool(template_kwargs["enable_thinking"])
+    return template_kwargs.get("reasoning_effort") != "none"

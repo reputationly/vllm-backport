@@ -776,20 +776,9 @@ class ChatCompletionRequest(OpenAIBaseModel):
             # chat_template_kwargs never reach the template.
             state = self._vendor_state
             extra_kwargs.pop("reasoning_effort", None)
-            if profile.thinking_style == "deepseek":
-                extra_kwargs["thinking"] = state.thinking
-                if state.effort is not None:
-                    extra_kwargs["reasoning_effort"] = state.effort
-            elif profile.thinking_style == "qwen":
-                extra_kwargs["enable_thinking"] = state.thinking
-                if state.effort is not None:
-                    extra_kwargs["reasoning_effort"] = state.effort
-            elif state.effort is not None:
+            extra_kwargs["enable_thinking"] = state.thinking
+            if state.effort is not None:
                 extra_kwargs["reasoning_effort"] = state.effort
-            if profile.thinking_style == "always":
-                # MiniMax's gate already dropped the caller's kwargs; GLM-5.3
-                # has no such rule, so keep whatever it was given.
-                return merge_kwargs(self.chat_template_kwargs, extra_kwargs)
             return merge_kwargs(None, extra_kwargs)
 
         # When reasoning is requested, activate thinking for models whose
