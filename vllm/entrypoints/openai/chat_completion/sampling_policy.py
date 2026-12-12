@@ -446,11 +446,14 @@ QWEN3_8 = VendorProfile(
 _POLICIES: dict[str, VendorProfile] = {
     "qwen4_exp": QWEN3_8,
     "qwen4_exp_text": QWEN3_8,
+    "qwen4_moe": QWEN3_8,
+    "qwen4_moe_text": QWEN3_8,
 }
 
 _ARCHITECTURE_POLICIES: dict[str, VendorProfile] = {
     "Qwen4ExpForCausalLM": QWEN3_8,
     "Qwen4ExpForConditionalGeneration": QWEN3_8,
+    "Qwen4MoeForConditionalGeneration": QWEN3_8,
 }
 
 #: Profile of the model this process serves (one model per process).
