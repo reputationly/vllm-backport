@@ -7,12 +7,12 @@ from vllm.entrypoints.openai.chat_completion.message_assembly import (
     keeps_tool_calls,
 )
 from vllm.entrypoints.openai.chat_completion.protocol import ChatCompletionRequest
+from vllm.entrypoints.openai.chat_completion.sampling_policy import (
+    profile_gate_enabled as vendor_profile_enabled,
+)
 from vllm.entrypoints.serve.utils.tool_calls_utils import (
     maybe_filter_parallel_tool_calls,
     resolve_finish_reason,
-)
-from vllm.entrypoints.openai.chat_completion.sampling_policy import (
-    profile_gate_enabled as vendor_profile_enabled,
 )
 from vllm.parser.abstract_parser import Parser
 

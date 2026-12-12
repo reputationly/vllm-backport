@@ -18,10 +18,9 @@ Models without a profile (``policy_for`` returns ``None``) are untouched.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Mapping
-from types import SimpleNamespace
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 from typing import Any, Literal
 
 import vllm.envs as envs
@@ -204,7 +203,9 @@ def _drop_stream_options_without_stream(data: dict[str, Any]) -> None:
 
 def _allowed_escape_hatches() -> frozenset[str]:
     return frozenset(
-        item.strip() for item in envs.VLLM_VENDOR_API_PROFILE_ALLOW.split(",") if item.strip()
+        item.strip()
+        for item in envs.VLLM_VENDOR_API_PROFILE_ALLOW.split(",")
+        if item.strip()
     )
 
 
@@ -823,7 +824,7 @@ def validate_deployment(
     profile = policy_for(SimpleNamespace(hf_config=hf_config))
     if profile is None or not profile_gate_enabled():
         return
-    if envs.VLLM_MAX_STOP_STRINGS < profile.min_stop_strings:
+    if profile.min_stop_strings > envs.VLLM_MAX_STOP_STRINGS:
         raise ValueError(
             f"VLLM_MAX_STOP_STRINGS must be at least {profile.min_stop_strings} "
             f"to serve {profile.name} (got {envs.VLLM_MAX_STOP_STRINGS})"

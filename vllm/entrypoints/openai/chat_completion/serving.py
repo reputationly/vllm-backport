@@ -44,8 +44,10 @@ from vllm.entrypoints.openai.chat_completion.protocol import (
 )
 from vllm.entrypoints.openai.chat_completion.sampling_policy import (
     policy_for,
-    profile_gate_enabled as vendor_profile_enabled,
     set_active_profile,
+)
+from vllm.entrypoints.openai.chat_completion.sampling_policy import (
+    profile_gate_enabled as vendor_profile_enabled,
 )
 from vllm.entrypoints.openai.chat_completion.stream_processor import (
     ChatStreamProcessor,
@@ -1041,7 +1043,6 @@ class OpenAIServingChat(GenerateBaseServing):
             if body_limit is not None and self.parser_cls is not None
             else None
         )
-        generated: dict[int, list[int]] = {}
         prompt_logprobs = None
         answer_tokens: dict[int, int] = {}
         answer_started: dict[int, bool] = {}
@@ -1072,8 +1073,8 @@ class OpenAIServingChat(GenerateBaseServing):
                     # Count incrementally: recounting the whole generation on
                     # every chunk is quadratic in the thinking length.
                     if not answer_started.get(index, answer_counter is None):
-                        if answer_counter is not None and not answer_counter.is_reasoning_end(
-                            list(delta_ids)
+                        if answer_counter is not None and (
+                            not answer_counter.is_reasoning_end(list(delta_ids))
                         ):
                             continue
                         answer_started[index] = True
