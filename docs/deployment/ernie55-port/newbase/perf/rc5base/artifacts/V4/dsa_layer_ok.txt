@@ -1,0 +1,4 @@
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463987165280 attn_sink_id=281463987165280 equal=True
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463636458176 attn_sink_id=281463636458176 equal=True
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281462564742848 attn_sink_id=281462564742848 equal=True
+[ernie-compat] dsa layer ok: impl=Ernie5_5TritonMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463772297600 attn_sink_id=281463772297600 equal=True

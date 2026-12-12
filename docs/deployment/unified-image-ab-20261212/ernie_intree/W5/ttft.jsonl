@@ -1,0 +1,2 @@
+{"target": 131072, "prompt_tokens": 116117, "ttft_s": 16.63, "prefill_tok_per_s": 6981, "tpot_ms": 35.6, "needle_ok": true, "answer": "AR-151846"}
+{"target": 1048576, "prompt_tokens": 928778, "ttft_s": 164.29, "prefill_tok_per_s": 5653, "tpot_ms": 44.3, "needle_ok": true, "answer": "AR-450624"}

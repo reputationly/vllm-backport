@@ -1,0 +1,60 @@
+{
+ "perf": {
+  "1k": {
+   "n": 2,
+   "gen_ok": 100.0,
+   "prompt_tokens": 1000,
+   "ttft_s": 1.0823,
+   "ttft_s_min": 0.4346,
+   "ttft_s_max": 1.73,
+   "tpot_ms": 7.5069,
+   "tpot_ms_min": 7.1605,
+   "tpot_ms_max": 7.8534,
+   "tps": 133.495,
+   "tps_min": 127.33,
+   "tps_max": 139.66
+  },
+  "100k": {
+   "n": 2,
+   "gen_ok": 100.0,
+   "prompt_tokens": 100000,
+   "ttft_s": 5.2903,
+   "ttft_s_min": 5.1019,
+   "ttft_s_max": 5.4786,
+   "tpot_ms": 8.1453,
+   "tpot_ms_min": 8.0379,
+   "tpot_ms_max": 8.2527,
+   "tps": 122.79,
+   "tps_min": 121.17,
+   "tps_max": 124.41
+  },
+  "300k": {
+   "n": 2,
+   "gen_ok": 100.0,
+   "prompt_tokens": 300000,
+   "ttft_s": 14.6981,
+   "ttft_s_min": 14.3229,
+   "ttft_s_max": 15.0733,
+   "tpot_ms": 5.5397,
+   "tpot_ms_min": 4.9557,
+   "tpot_ms_max": 6.1237,
+   "tps": 182.545,
+   "tps_min": 163.3,
+   "tps_max": 201.79
+  },
+  "1m": {
+   "n": 2,
+   "gen_ok": 100.0,
+   "prompt_tokens": 1000000,
+   "ttft_s": 54.7788,
+   "ttft_s_min": 53.8602,
+   "ttft_s_max": 55.6975,
+   "tpot_ms": 6.4497,
+   "tpot_ms_min": 5.1142,
+   "tpot_ms_max": 7.7851,
+   "tps": 161.99,
+   "tps_min": 128.45,
+   "tps_max": 195.53
+  }
+ }
+}

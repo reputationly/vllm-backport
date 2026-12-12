@@ -1,0 +1,42 @@
+[ernie-compat] ernie5_5 in-tree
+[ernie-compat] ernie5_5 in-tree
+[ernie-compat] ernie5_5 in-tree
+[ernie-compat] ernie5_5 in-tree
+[ernie-compat] ernie5_5 in-tree
+[ernie-compat] ernie5_5 in-tree
+[ernie-compat] impl id=281463368336448 created sinks_id=281463368788928 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl at layer end id=281463368336448 type=Ernie5_5FlashMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463635693008
+[ernie-compat] dsa layer ok: impl=Ernie5_5FlashMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463368788928 attn_sink_id=281463368788928 equal=True
+[ernie-compat] impl id=281463130519648 created sinks_id=281463131297248 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl at layer end id=281463130519648 type=Ernie5_5FlashMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463131259104
+[ernie-compat] dsa layer ok: impl=Ernie5_5FlashMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463131297248 attn_sink_id=281463131297248 equal=True
+[ernie-compat] impl id=281462833870752 created sinks_id=281462833011424 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl at layer end id=281462833870752 type=Ernie5_5FlashMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281462834056752
+[ernie-compat] dsa layer ok: impl=Ernie5_5FlashMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281462833011424 attn_sink_id=281462833011424 equal=True
+[ernie-compat] impl id=281463903811968 created sinks_id=281463905144336 sinks=16 dtype=torch.float32 in_dict=True in_params=False
+[ernie-compat] impl at layer end id=281463903811968 type=Ernie5_5FlashMLASparseImpl sinks=tensor dict=['_fp8_k_scale', '_indexer', '_sm_count', '_topk_indices_buffer', 'dcp_rank', 'dcp_world_size', 'head_size', 'kv_cache_dtype', 'kv_lora_rank', 'need_to_return_lse_for_decode', 'num_heads', 'num_kv_heads'] params=[] mla_id=281463905835280
+[ernie-compat] dsa layer ok: impl=Ernie5_5FlashMLASparseImpl heads=16 head=576 latent=auto sinks=16 sinks_is_attn_sink=True sink_id=281463905144336 attn_sink_id=281463905144336 equal=True
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462767081472 == attn_sink 281462767081472
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462901299200 == attn_sink 281462901299200
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462836287488 == attn_sink 281462836287488
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462767081472 == attn_sink 281462767081472
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462901299200 == attn_sink 281462901299200
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281462836287488 == attn_sink 281462836287488
+[ernie-compat] load: ckpt_tensors=70826 expert_entries=1536 uncovered=0 truncated=0 padded_sinks=0 expert_missing=0 expert_conflict=0
+[ernie-compat] load per-layer ckpt tensors: layer0=30 layer1=1573 layer10=1573 layer11=1573 layer12=1573 layer13=1573 layer14=1574 layer15=1573 layer16=1573 layer17=1573 layer18=1573 layer19=1573 layer2=1573 layer20=1573 layer21=1574 layer22=1573 layer23=1573 layer24=1573 layer25=1573 layer26=1573 layer27=1573 layer28=1574 layer29=1573 layer3=1573 layer30=1573 layer31=1573 layer32=1573 layer33=1573 layer34=1573 layer35=1574 layer36=1573 layer37=1573 layer38=1573 layer39=1573 layer4=1573 layer40=1573 layer41=1573 layer42=1574 layer5=1573 layer6=1573 layer7=1574 layer8=1573 layer9=1573 top=4724
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463641593856 == attn_sink 281463641593856
+[ernie-compat] dsa sink ok: numel=16 fp32 finite ptr=281463641593856 == attn_sink 281463641593856
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16
+[ernie-compat] kv spec Ernie5_5IndexerCache: block=64 page=8448 align=9216 dtype=torch.uint8
+[ernie-compat] kv spec Ernie5_5MLAAttention: block=64 page=73728 align=9216 dtype=torch.bfloat16

@@ -1,0 +1,4 @@
+{"tag": "code", "conc": 1, "pad": 0, "prompt_tokens": 49, "completion_tokens": 512, "ttft_s": 0.444, "total_s": 15.188, "tpot_ms": 28.85, "out_tok_per_s": 34.7}
+{"tag": "essay", "conc": 1, "pad": 0, "prompt_tokens": 44, "completion_tokens": 512, "ttft_s": 0.465, "total_s": 15.26, "tpot_ms": 28.95, "out_tok_per_s": 34.6}
+{"tag": "math", "conc": 1, "pad": 0, "prompt_tokens": 65, "completion_tokens": 512, "ttft_s": 0.47, "total_s": 15.207, "tpot_ms": 28.84, "out_tok_per_s": 34.7}
+{"tag": "json", "conc": 1, "pad": 0, "prompt_tokens": 53, "completion_tokens": 512, "ttft_s": 0.467, "total_s": 15.229, "tpot_ms": 28.89, "out_tok_per_s": 34.7}
