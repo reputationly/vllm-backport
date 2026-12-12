@@ -1348,7 +1348,15 @@ class MooncakeConnectorScheduler:
 
         assert not self.is_kv_consumer
 
-        if request.status != RequestStatus.FINISHED_LENGTH_CAPPED:
+        is_finished_length_capped = (
+            request.status == RequestStatus.FINISHED_LENGTH_CAPPED
+            or (
+                request.status == RequestStatus.FINISHED_STOPPED
+                and self.vllm_config.model_config.hf_config.model_type
+                == "ernie5_5_moe"
+            )
+        )
+        if not is_finished_length_capped:
             # Also include the case of a P/D Prefill request with immediate
             # block free (eg abort). Stop tracking this request.
             self._reqs_not_processed.add(params["transfer_id"])

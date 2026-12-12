@@ -789,6 +789,10 @@ class Platform:
         if not model_config:
             return
 
+        is_ernie5 = (
+            getattr(model_config.hf_config, "model_type", None) == "ernie5_5_moe"
+        )
+        ernie_block_size_before = cache_config.block_size
         backend_classes = cls._find_non_ssm_backends(vllm_config)
         if not backend_classes:
             return
@@ -821,6 +825,12 @@ class Platform:
         if cache_config.kv_cache_dtype_skip_layers:
             cls._align_heterogeneous_kv_block_size(vllm_config, backend_classes[0])
         cls._check_aligned_block_size(vllm_config, backend_classes, pre_block_size)
+        if is_ernie5 and cache_config.block_size != ernie_block_size_before:
+            raise RuntimeError(
+                "ERNIE: KV block size was rewritten by platform alignment "
+                f"({ernie_block_size_before} -> {cache_config.block_size}); "
+                "pass an explicit --block-size and re-check the mixed-dtype KV plan"
+            )
 
     @classmethod
     def _check_aligned_block_size(

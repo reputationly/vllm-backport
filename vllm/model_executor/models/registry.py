@@ -100,6 +100,10 @@ _TEXT_GENERATION_MODELS = {
     "DomynEdgeForCausalLM": ("domyn_edge", "DomynEdgeForCausalLM"),
     "DoryForCausalLM": ("dory", "DoryForCausalLM"),
     "Ernie4_5_MoeForCausalLM": ("ernie45_moe", "Ernie4_5_MoeForCausalLM"),
+    "Ernie5_5_MoeForCausalLM": (
+        "vllm.models.ernie5_5",
+        "Ernie5_5ForCausalLM",
+    ),
     "Exaone4ForCausalLM": ("exaone4", "Exaone4ForCausalLM"),
     "ExaoneMoeForCausalLM": ("exaone_moe", "ExaoneMoeForCausalLM"),
     "ExaoneMoEForCausalLM": ("exaone_moe", "ExaoneMoeForCausalLM"),
@@ -758,6 +762,11 @@ _SPECULATIVE_DECODING_MODELS = {
     "InklingMTPModel": ("vllm.models.inkling", "InklingMTP"),
     "Gemma4MTPModel": ("gemma4_mtp", "Gemma4MTP"),
     "ErnieMTPModel": ("ernie_mtp", "ErnieMTP"),
+    "Ernie5_5MoeMTPModel": ("vllm.models.ernie5_5", "Ernie5_5MTP"),
+    "Ernie5_5_MoeDSparkDraftModel": (
+        "vllm.models.ernie5_5",
+        "Ernie5_5DSparkForCausalLM",
+    ),
     "ExaoneMoeMTP": ("exaone_moe_mtp", "ExaoneMoeMTP"),
     "Exaone4_5_MTP": ("exaone4_5_mtp", "Exaone4_5_MTP"),
     "NemotronHMTPModel": ("nemotron_h_mtp", "NemotronHMTP"),

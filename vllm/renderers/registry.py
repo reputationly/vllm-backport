@@ -25,6 +25,7 @@ _VLLM_RENDERERS = {
     "deepseek_v32": ("deepseek_v32", "DeepseekV32Renderer"),
     "deepseek_v4": ("deepseek_v4", "DeepseekV4Renderer"),
     "deepseek_v41": ("deepseek_v4", "DeepseekV41Renderer"),
+    "ernie5_5": ("ernie5_5", "Ernie5_5Renderer"),
     "glm5_next": ("hf", "HfRenderer"),
     "hf": ("hf", "HfRenderer"),
     "inkling": ("inkling", "InklingRenderer"),
@@ -94,4 +95,8 @@ def renderer_from_config(config: "VllmConfig", **kwargs):
         model_config.hf_text_config, "unlimited_ocr2", False
     ):
         renderer_mode = "unlimited_ocr2"
+    if renderer_mode == "hf" and (
+        getattr(model_config.hf_config, "model_type", None) == "ernie5_5_moe"
+    ):
+        renderer_mode = "ernie5_5"
     return RENDERER_REGISTRY.load_renderer(renderer_mode, config, tokenizer)

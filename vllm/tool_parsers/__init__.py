@@ -58,6 +58,10 @@ _TOOL_PARSERS_TO_REGISTER = {
         "ernie45_tool_parser",
         "Ernie45ToolParser",
     ),
+    "ernie5": (
+        "ernie5_tool_parser",
+        "Ernie5ToolParser",
+    ),
     "glm45": (
         "glm47_moe_tool_parser",
         "Glm47MoeModelToolParser",

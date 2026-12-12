@@ -41,6 +41,12 @@ def set_eagle3_aux_hidden_state_layers(
 
 def verify_supports_aux_hidden_states_over_pp(model: nn.Module, method: str) -> None:
     decoder = get_eagle_decoder(model)
+    if decoder is not None:
+        local_to_last_stage = getattr(
+            decoder, "aux_hidden_states_local_to_last_pp_stage", None
+        )
+        if callable(local_to_last_stage) and local_to_last_stage():
+            return
     if decoder is None or not decoder.supports_aux_hidden_states_over_pp:
         raise ValueError(
             f"{type(model).__name__} does not support {method} with "

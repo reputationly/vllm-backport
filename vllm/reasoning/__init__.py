@@ -52,6 +52,10 @@ _REASONING_PARSERS_TO_REGISTER = {
         "ernie45_reasoning_parser",
         "Ernie45ReasoningParser",
     ),
+    "ernie5": (
+        "ernie5_engine_reasoning_parser",
+        "Ernie5ParserReasoningAdapter",
+    ),
     "gemma4": (
         "gemma4_engine_reasoning_parser",
         "Gemma4ParserReasoningAdapter",

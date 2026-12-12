@@ -103,6 +103,7 @@ MTPModelTypes = Literal[
     "gemma4_mtp",
     "inkling_mtp",
     "glm5_next_mtp",
+    "ernie5_5_moe_mtp",
 ]
 NgramGPUTypes = Literal["ngram_gpu"]
 DFlashModelTypes = Literal["dflash"]
@@ -146,6 +147,56 @@ def _rope_only_sizes_cache(hf_config: PreTrainedConfig) -> bool:
         params.get("rope_type", "default") in _CACHE_ONLY_ROPE_TYPES
         for params in iter_rope_parameters(hf_config)
     )
+
+
+_ERNIE5_MODEL_TYPE = "ernie5_5_moe"
+_ERNIE5_MTP_MODEL_TYPE = "ernie5_5_moe_mtp"
+_ERNIE5_MTP_ARCH = "Ernie5_5MoeMTPModel"
+_ERNIE5_DSPARK_ARCH = "Ernie5_5_MoeDSparkDraftModel"
+
+
+def _ernie5_hf_config_override(hf_config: PreTrainedConfig) -> PreTrainedConfig:
+    if (
+        hf_config.model_type == _ERNIE5_MODEL_TYPE
+        and hf_config.architectures[0] != _ERNIE5_DSPARK_ARCH
+    ):
+        hf_config.model_type = _ERNIE5_MTP_MODEL_TYPE
+        n_predict = getattr(hf_config, "num_nextn_predict_layers", None)
+        hf_config.update({"n_predict": n_predict, "architectures": [_ERNIE5_MTP_ARCH]})
+    return hf_config
+
+
+def _undo_ernie_dspark_rewrite(spec_config) -> None:
+    if spec_config.method != "dspark":
+        return
+    draft = spec_config.draft_model_config
+    hf_config = draft.hf_config
+    if hf_config.architectures != ["DSparkDraftModel"]:
+        return
+    if _ERNIE5_DSPARK_ARCH not in draft.architectures:
+        from vllm.models.ernie5_5.config import Ernie5_5Config
+
+        if not (
+            isinstance(hf_config, Ernie5_5Config) and hf_config.bundles_dspark_draft
+        ):
+            return
+        hf_config.to_bundled_dspark_draft()
+    hf_config.model_type = _ERNIE5_MODEL_TYPE
+    hf_config.architectures = [_ERNIE5_DSPARK_ARCH]
+    draft.quantization = spec_config.quantization
+    draft._verify_quantization()
+
+
+def _default_ernie_bundled_dspark_tokens(spec_config) -> None:
+    target = spec_config.target_model_config
+    if (
+        spec_config.method == "dspark"
+        and spec_config.model is None
+        and spec_config.num_speculative_tokens is None
+        and target is not None
+        and getattr(target.hf_config, "bundles_dspark_draft", False)
+    ):
+        spec_config.num_speculative_tokens = target.hf_config.dspark_block_size
 
 
 # RoPE types whose cos_sin_cache holds original_max_position_embeddings * factor
@@ -792,6 +843,7 @@ class SpeculativeConfig:
             # target's config, so it needs none of the rewrites below
             hf_config.update(transformers_mtp_overrides)
             return hf_config
+        hf_config = _ernie5_hf_config_override(hf_config)
         initial_architecture = hf_config.architectures[0]
         if (
             initial_architecture == "DSparkDraftModel"
@@ -1466,6 +1518,7 @@ class SpeculativeConfig:
         return None
 
     def __post_init__(self):
+        _default_ernie_bundled_dspark_tokens(self)
         # Note: "method" is a new parameter that helps to extend the
         # configuration of non-model-based proposers, and the "model" parameter
         # will be used to set the draft model, eagle head, or additional weight
@@ -1713,6 +1766,7 @@ class SpeculativeConfig:
         """EagleConfig and ExtractHiddenStatesConfig update architectures, so update all
         architectures-related fields in self.draft_model_config
         """
+        _undo_ernie_dspark_rewrite(self)
         self.draft_model_config.hf_text_config = get_hf_text_config(
             self.draft_model_config.hf_config
         )

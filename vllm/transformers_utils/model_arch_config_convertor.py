@@ -853,6 +853,22 @@ class MossAudioModelArchConfigConvertor(ModelArchConfigConvertorBase):
 
 
 # hf_config.model_type -> convertor class
+def _is_ernie5_deepseek_mla(hf_text_config) -> bool:
+    if hasattr(hf_text_config, "compress_ratios"):
+        return getattr(hf_text_config, "head_dim", None) is not None
+    return getattr(hf_text_config, "kv_lora_rank", None) is not None
+
+
+class Ernie5_5ModelArchConfigConvertor(ModelArchConfigConvertorBase):
+    def is_deepseek_mla(self) -> bool:
+        return _is_ernie5_deepseek_mla(self.hf_text_config)
+
+
+class Ernie5_5MoeMTPModelArchConfigConvertor(DeepSeekMTPModelArchConfigConvertor):
+    def is_deepseek_mla(self) -> bool:
+        return _is_ernie5_deepseek_mla(self.hf_text_config)
+
+
 MODEL_ARCH_CONFIG_CONVERTORS = {
     "bailing_hybrid_mtp": BailingHybridMTPModelArchConfigConvertor,
     "cohere_asr": CohereAsrModelArchConfigConvertor,
@@ -861,6 +877,8 @@ MODEL_ARCH_CONFIG_CONVERTORS = {
     "diffusion_gemma": Gemma4ModelArchConfigConvertor,
     "diffusion_gemma_text": Gemma4ModelArchConfigConvertor,
     "ernie_mtp": ErnieMTPModelArchConfigConvertor,
+    "ernie5_5_moe": Ernie5_5ModelArchConfigConvertor,
+    "ernie5_5_moe_mtp": Ernie5_5MoeMTPModelArchConfigConvertor,
     "falcon": FalconModelArchConfigConvertor,
     "gemma4": Gemma4ModelArchConfigConvertor,
     "gemma4_mtp": Gemma4MTPModelArchConfigConvertor,
