@@ -890,6 +890,3 @@ class Ernie5_5ForCausalLM(
 
     def get_expert_mapping(self) -> list[tuple[str, str, int, str]]:
         return self.model.get_expert_mapping()
-
-
-_ernie_log("ernie5_5 in-tree")
