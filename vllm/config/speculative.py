@@ -174,11 +174,7 @@ def _undo_ernie_dspark_rewrite(spec_config) -> None:
     if hf_config.architectures != ["DSparkDraftModel"]:
         return
     if _ERNIE5_DSPARK_ARCH not in draft.architectures:
-        from vllm.models.ernie5_5.config import Ernie5_5Config
-
-        if not (
-            isinstance(hf_config, Ernie5_5Config) and hf_config.bundles_dspark_draft
-        ):
+        if not getattr(hf_config, "bundles_dspark_draft", False):
             return
         hf_config.to_bundled_dspark_draft()
     hf_config.model_type = _ERNIE5_MODEL_TYPE
