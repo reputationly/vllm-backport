@@ -789,10 +789,14 @@ class DelegatingParser(Parser):
             return False
         return self._reasoning_parser.is_reasoning_end_streaming(input_ids, delta_ids)
 
-    def _extract_content_ids(self, input_ids: list[int]) -> list[int]:
+    def extract_content_ids(self, input_ids: list[int]) -> list[int]:
+        """Return the ids after the reasoning end, as `ParserEngine` does."""
         if self._reasoning_parser is None:
             return input_ids
         return self._reasoning_parser.extract_content_ids(input_ids)
+
+    def _extract_content_ids(self, input_ids: list[int]) -> list[int]:
+        return self.extract_content_ids(input_ids)
 
     def _in_reasoning_phase(self, state: StreamState) -> bool:
         if self._reasoning_parser is None:

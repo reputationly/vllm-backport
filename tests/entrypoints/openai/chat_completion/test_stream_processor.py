@@ -15,9 +15,15 @@ from vllm.entrypoints.generate.base.protocol import (
     DeltaToolCall,
 )
 from vllm.entrypoints.openai.chat_completion.protocol import ChatCompletionRequest
+from vllm.entrypoints.openai.chat_completion.sampling_policy import (
+    QWEN3_8,
+    VendorState,
+)
 from vllm.entrypoints.openai.chat_completion.stream_processor import (
     ChatStreamProcessor,
 )
+from vllm.parser.engine.registered_adapters import Qwen3ParserReasoningAdapter
+from vllm.parser.parser_manager import ParserManager
 
 TOOLS = [
     {
@@ -111,3 +117,70 @@ def test_hidden_reasoning_hides_metadata_only_with_a_parser():
     request = _request(include_reasoning=False)
     assert _processor(request, MagicMock()).hide_metadata
     assert not _processor(request, None).hide_metadata
+
+
+class _TinyTokenizer:
+    """ASCII tokenizer plus the special markers the qwen3 parser scans."""
+
+    def __init__(self) -> None:
+        self._vocab = {
+            "<think>": 200,
+            "</think>": 201,
+            "<tool_call>": 202,
+            "</tool_call>": 203,
+        }
+        self._id_to_text = {v: k for k, v in self._vocab.items()}
+        self.all_special_tokens = list(self._vocab)
+        self.all_special_ids = list(self._vocab.values())
+
+    def get_vocab(self) -> dict[str, int]:
+        return dict(self._vocab)
+
+    def decode(self, token_ids: list[int]) -> str:
+        return "".join(
+            self._id_to_text.get(token_id, chr(token_id)) for token_id in token_ids
+        )
+
+
+def _ascii_ids(text: str) -> list[int]:
+    return [ord(c) for c in text]
+
+
+def test_qwen_vendor_answer_budget_streams_with_real_reasoning_parser():
+    """The qwen answer-only budget must use the composed parser's public API.
+
+    This is the production streaming shape: qwen3 reasoning plus qwen3_xml
+    tools composed by `ParserManager`, with the qwen vendor profile active.
+    """
+    parser_cls = ParserManager.get_parser(
+        tool_parser_name="qwen3_xml",
+        reasoning_parser_name="qwen3",
+        enable_auto_tools=True,
+    )
+    assert parser_cls is not None
+    parser = parser_cls(
+        _TinyTokenizer(),
+        chat_template_kwargs={"enable_thinking": True},
+    )
+    assert isinstance(parser.reasoning_parser, Qwen3ParserReasoningAdapter)
+
+    processor = ChatStreamProcessor(
+        _request(max_tokens=8),
+        parser,
+        enable_auto_tools=True,
+        parser_cls=parser_cls,
+        policy=QWEN3_8,
+        vendor_state=VendorState(thinking=True, body_limit=8),
+    )
+
+    delta, _ = processor.step("think", _ascii_ids("think"), None, None)
+    assert delta is not None
+    assert delta.reasoning == "think"
+
+    delta, _ = processor.step("</think>", [201], None, None)
+    assert delta is None or not delta.content
+
+    delta, _ = processor.step("\n\nHello", _ascii_ids("\n\nHello"), None, None)
+    assert delta is not None
+    assert delta.content == "Hello"
+    assert processor.answer_tokens == 7
