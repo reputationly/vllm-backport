@@ -128,7 +128,7 @@ class MqaLogits:
         fp8: bool = False,
     ):
         assert heads % 16 == 0 and heads <= MAX_HEADS
-        assert group == 1 or (paged and group * heads <= THREADS)
+        assert group == 1 or group * heads <= THREADS
         assert candidate_block == 0 or (
             paged and group == 1 and KEYS % candidate_block == 0
         )
@@ -519,10 +519,16 @@ def mqa_logits(
     row_starts: torch.Tensor,
     row_ends: torch.Tensor,
     max_len: int,
+    group: int = 1,
 ) -> torch.Tensor:
     """Ragged logits `[rows, max_len]` (FP32): row `m` scores keys
     `[row_starts[m], row_ends[m])` of `k_values [N, 64]` /
-    `k_scales [N, 4]` (uint8, contiguous)."""
+    `k_scales [N, 4]` (uint8, contiguous).
+
+    With `group > 1`, each `group` consecutive rows share a CTA and the
+    keys it decodes; the caller guarantees that the rows of a group have
+    equal `row_starts` (consecutive tokens of one request). The last
+    `rows % group` rows are scored one per CTA as before."""
     rows, heads = _check_query(q_values, q_scales, weights)
     assert k_values.is_contiguous() and k_scales.is_contiguous()
     assert row_starts.dtype == torch.int32 and row_ends.dtype == torch.int32
@@ -532,29 +538,45 @@ def mqa_logits(
     splits = (max_len + KEYS * TILES_PER_CTA - 1) // (KEYS * TILES_PER_CTA)
     if rows == 0 or splits == 0:
         return out
-    _kernel(q_values.device.index, False, heads)(
-        Int64(q_values.data_ptr()),
-        Int64(q_scales.data_ptr()),
-        _pointer(Float32, weights, 4),
-        _pointer(Float32, out, 4),
-        Int64(k_values.data_ptr()),
-        Int64(k_scales.data_ptr()),
-        Int64(row_starts.contiguous().data_ptr()),
-        Int64(row_ends.contiguous().data_ptr()),
-        Int64(0),
-        Int64(0),
-        Int64(0),
-        Int32(rows),
-        Int32(splits),
-        Int32(out.stride(0)),
-        Int32(0),
-        Int32(1),
-        Int64(0),
-        Int32(1),
-        Int32(0),
-        Int32(0),
-        current_cu_stream(),
-    )
+    row_starts = row_starts.contiguous()
+    row_ends = row_ends.contiguous()
+    device_index = q_values.device.index
+    single = _kernel(device_index, False, heads)
+    grouped_rows = 0
+    if group > 1:
+        assert group * heads <= THREADS
+        grouped = _kernel(device_index, False, heads, 0, group)
+        grouped_rows = rows // group * group
+
+    def launch(kernel, first: int, last: int, grid_rows: int) -> None:
+        kernel(
+            Int64(q_values[first:last].data_ptr()),
+            Int64(q_scales[first:last].data_ptr()),
+            _pointer(Float32, weights[first:last], 4),
+            _pointer(Float32, out[first:last], 4),
+            Int64(k_values.data_ptr()),
+            Int64(k_scales.data_ptr()),
+            Int64(row_starts[first:last].data_ptr()),
+            Int64(row_ends[first:last].data_ptr()),
+            Int64(0),
+            Int64(0),
+            Int64(0),
+            Int32(grid_rows),
+            Int32(splits),
+            Int32(out.stride(0)),
+            Int32(0),
+            Int32(1),
+            Int64(0),
+            Int32(1),
+            Int32(0),
+            Int32(0),
+            current_cu_stream(),
+        )
+
+    if grouped_rows:
+        launch(grouped, 0, grouped_rows, grouped_rows // group)
+    if grouped_rows < rows:
+        launch(single, grouped_rows, rows, rows - grouped_rows)
     return out
 
 

@@ -25,6 +25,7 @@ If you only need to use the distributed environment without model/pipeline
 
 import contextlib
 import gc
+import os
 import pickle
 import weakref
 from collections import deque, namedtuple
@@ -698,7 +699,7 @@ class GroupCoordinator:
         if self.device_communicator is not None:
             assert isinstance(
                 self.device_communicator,
-                (CudaCommunicator, XpuCommunicator),
+                CudaCommunicator | XpuCommunicator,
             )
             ca_comm = self.device_communicator.ca_comm
             if ca_comm is not None:
@@ -1328,6 +1329,9 @@ class GroupCoordinator:
             )
             return sync_tensor_dict, [], []
 
+        if _EARLY_PP_RECV is not None and _EARLY_PP_RECV.usable(self, all_gather_group):
+            return _EARLY_PP_RECV.irecv(self, src, all_gather_group, all_gather_tensors)
+
         all_gather_size = 1 if all_gather_group is None else all_gather_group.world_size
         all_gather_rank = (
             0 if all_gather_group is None else all_gather_group.rank_in_group
@@ -1660,6 +1664,159 @@ def get_dcp_world_size_and_rank(enabled: bool = True) -> tuple[int, int]:
 _PP: GroupCoordinator | None = None
 # This rank alone as a PP group, created when PP > 1 for `single_pp_stage()`.
 _PP_SINGLE_STAGE: GroupCoordinator | None = None
+
+
+class _EarlyPPRecvHandle:
+    """A stream-ordering handle for an early receive completion event."""
+
+    def __init__(self, event):
+        self._event = event
+
+    def is_completed(self) -> bool:
+        return self._event.query()
+
+    def wait(self) -> None:
+        torch.cuda.current_stream().wait_event(self._event)
+
+
+class _EarlyPPRecvState:
+    def __init__(self, stream, pynccl_comm, tp_group, pp_group, device):
+        self.stream = stream
+        self.pynccl = pynccl_comm
+        self.tp_group = tp_group
+        self.pp_group = pp_group
+        self.device = device
+        self.copied = torch.cuda.Event()
+        self.done = torch.cuda.Event()
+        self.need_mark = False
+        self.bufs: dict[tuple[str, str], torch.Tensor] = {}
+
+    def usable(self, group, all_gather_group) -> bool:
+        return group is self.pp_group and all_gather_group is self.tp_group
+
+    def buf(self, key: str, role: str, dtype, numel: int):
+        """Return a fixed receive buffer view and whether it was reallocated."""
+        k = (key, role)
+        old = self.bufs.get(k)
+        if old is not None and old.dtype == dtype and old.numel() >= numel:
+            return old[:numel], False
+        if old is not None:
+            # Keep the allocator from reusing the old buffer before either
+            # stream finishes.
+            old.record_stream(self.stream)
+            old.record_stream(torch.cuda.current_stream())
+        new = torch.empty(numel, dtype=dtype, device=self.device)
+        self.bufs[k] = new
+        logger.info(
+            "early PP receive buffer %s/%s: %.1f MiB (%s)", key, role,
+            numel * new.element_size() / 2**20, "resized" if old is not None else "new",
+        )
+        return new, True
+
+    def irecv(self, group, src, all_gather_group, all_gather_tensors):
+        meta = group.recv_object(src=src)
+        world = all_gather_group.world_size
+        tensor_dict: dict[str, Any] = {}
+        handles: list[Any] = []
+        plan = []
+        fresh = False
+        for key, value in meta:
+            if not isinstance(value, TensorMetadata):
+                tensor_dict[key] = value
+                continue
+            numel = 1
+            for n in value.size:
+                numel *= n
+            if numel == 0 or value.device == "cpu":
+                tensor = torch.empty(value.size, dtype=value.dtype, device=value.device)
+                tensor_dict[key] = tensor
+                if numel:
+                    handles.append(torch.distributed.irecv(
+                        tensor, src=group.ranks[src], group=group.cpu_group
+                    ))
+                continue
+            full, f = self.buf(key, "full", value.dtype, numel)
+            fresh = fresh or f
+            if group._should_use_all_gather(
+                key, numel, all_gather_group, all_gather_tensors
+            ):
+                slot, f = self.buf(key, "slot", value.dtype, numel // world)
+                fresh = fresh or f
+                plan.append((slot, full))
+            else:
+                plan.append((full, None))
+            tensor_dict[key] = full.view(value.size)
+        if not plan:
+            return tensor_dict, handles, []
+
+        if self.need_mark or fresh:
+            # Conservative ordering: receive only after work already queued
+            # on the main stream.
+            self.copied.record(torch.cuda.current_stream())
+        stream = self.stream
+        with torch.cuda.stream(stream):
+            stream.wait_event(self.copied)
+            # NCCL point-to-point operations are ordered after work already
+            # queued on this stream.
+            works = [
+                torch.distributed.irecv(
+                    dst, src=group.ranks[src], group=group.device_group
+                )
+                for dst, _ in plan
+            ]
+            for work in works:
+                work.wait()
+            for slot, full in plan:
+                if full is not None:
+                    self.pynccl.all_gather(full, slot, stream=stream)
+            self.done.record(stream)
+        self.need_mark = True
+        handles.append(_EarlyPPRecvHandle(self.done))
+        return tensor_dict, handles, []
+
+
+_EARLY_PP_RECV: _EarlyPPRecvState | None = None
+
+
+def register_early_pp_recv(stream, pynccl_comm, device) -> bool:
+    """Register fixed-buffer early receive on the DBO communication stream."""
+    global _EARLY_PP_RECV
+    if os.environ.get("VLLM_PP_RECV_EARLY") != "1":
+        return False
+    if _PP is None or _TP is None or _PP.world_size == 1 or _PP.is_first_rank:
+        return False
+    why = ""
+    if pynccl_comm is None or pynccl_comm.disabled:
+        why = "the TP group has no usable PyNccl communicator"
+    elif stream.cuda_stream not in pynccl_comm._stream_comms:
+        why = "no communicator is bound to the DBO communication stream"
+    elif _PP.use_cpu_custom_send_recv:
+        why = "the PP group does not use NCCL send/receive"
+    elif torch.device(device) != pynccl_comm.device:
+        why = f"device mismatch ({device} / {pynccl_comm.device})"
+    if why:
+        logger.warning(
+            "early PP receive is unavailable on stage %d; using the stock path: %s",
+            _PP.rank_in_group,
+            why,
+        )
+        return False
+    _EARLY_PP_RECV = _EarlyPPRecvState(
+        stream, pynccl_comm, _TP, _PP, torch.device(device)
+    )
+    logger.info(
+        "early PP receive is enabled on stage %d.",
+        _PP.rank_in_group,
+    )
+    return True
+
+
+def mark_pp_recv_inputs_copied() -> None:
+    """Record that the fixed receive buffers were copied for this step."""
+    st = _EARLY_PP_RECV
+    if st is not None and st.need_mark:
+        st.copied.record(torch.cuda.current_stream())
+        st.need_mark = False
 
 
 def get_pp_group() -> GroupCoordinator:

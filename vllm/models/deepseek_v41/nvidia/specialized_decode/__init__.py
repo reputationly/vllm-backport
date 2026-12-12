@@ -25,6 +25,7 @@ from vllm.config import CompilationMode, CUDAGraphMode, VllmConfig
 from vllm.distributed import get_tp_group
 from vllm.logger import init_logger
 from vllm.platforms import current_platform
+from vllm.utils.dbo_pp import decode_never_microbatched
 from vllm.v1.attention.backends.registry import AttentionBackendEnum
 
 from ..ops.mhc import supports_mhc_all_reduce, supports_mhc_overlap
@@ -177,7 +178,8 @@ def specialized_decode_config(vllm_config: VllmConfig) -> DecodeConfig | None:
 def records_decode_metadata(vllm_config: VllmConfig) -> bool:
     """Whether SM80 or SM90 records the attention metadata builds of FULL
     decode steps (`runtime/metadata_graphs.py`): with FULL decode CUDA
-    graphs, without micro-batching or context parallelism."""
+    graphs, without context parallelism, and either without micro-batching
+    or with a decode threshold no decode step can reach."""
     from .ampere import is_ampere
     from .hopper import is_hopper
 
@@ -187,7 +189,16 @@ def records_decode_metadata(vllm_config: VllmConfig) -> bool:
         (is_ampere() or is_hopper())
         and cudagraph_mode is not None
         and cudagraph_mode.decode_mode() == CUDAGraphMode.FULL
-        and not parallel.use_ubatching
+        and (
+            not parallel.use_ubatching
+            or decode_never_microbatched(
+                parallel.dbo_decode_token_threshold,
+                vllm_config.scheduler_config.max_num_seqs,
+                vllm_config.speculative_config.num_speculative_tokens
+                if vllm_config.speculative_config is not None
+                else 0,
+            )
+        )
         and parallel.decode_context_parallel_size == 1
         and parallel.prefill_context_parallel_size == 1
     )

@@ -64,8 +64,21 @@ from vllm.triton_utils import tl, triton
 from vllm.utils.cpu_resource_utils import get_available_memory
 from vllm.utils.platform_utils import is_uva_available
 from vllm.utils.torch_utils import get_accelerator_view_from_cpu_tensor
+from vllm.v1.worker.ubatching import (
+    dbo_current_ubatch_id,
+    dbo_current_ubatch_token_offset,
+)
 
 logger = init_logger(__name__)
+
+# Optional all-local Engram WKV projection. Mode 2 keeps every TP shard's
+# projection weights on every rank and applies each shard with its original
+# shape, then concatenates the shards in rank order. It is bit-identical to
+# all-gathering the TP-sharded projection output; mode 1 is intentionally not
+# implemented because it is not bit-identical.
+_VLLM_ENGRAM_LOCAL_KV = os.environ.get("VLLM_ENGRAM_LOCAL_KV", "0")
+if _VLLM_ENGRAM_LOCAL_KV not in ("0", "2"):
+    raise ValueError('VLLM_ENGRAM_LOCAL_KV supports only "0" (default) and "2"')
 
 # Per-rank token slot from which the Engram DP exchange switches from peer
 # reads to all-to-all.
@@ -1627,9 +1640,16 @@ class EngramBatch:
             )
 
     @classmethod
-    def create(cls, layers: list["Engram"], max_tokens: int) -> "EngramBatch | None":
+    def create(
+        cls,
+        layers: list["Engram"],
+        max_tokens: int,
+        disable_for_ubatch: bool = False,
+    ) -> "EngramBatch | None":
         """Batch DP-sharded tables whose WKV takes FlashInfer MXFP8 input."""
-        if not layers:
+        if not layers or disable_for_ubatch:
+            # The packed, exchanged and FP8 staging buffers have one row range
+            # per step, so concurrent microbatches would overwrite each other.
             return None
         table = layers[0].embed_tokens
         if (
@@ -1748,6 +1768,12 @@ class Engram(nn.Module):
         self.wkv = self._create_wkv(
             n_hash_cols * layout.head_dim, quant_config, f"{prefix}.wkv"
         )
+        self.wkv_value = nn.ModuleList()
+        self._local_wkv_shards: list[int] | None = None
+        if _VLLM_ENGRAM_LOCAL_KV == "2":
+            self._init_local_wkv(
+                n_hash_cols * layout.head_dim, quant_config, f"{prefix}.wkv"
+            )
         self.q_weight = nn.Parameter(
             torch.empty(self.hc_mult, self.dim, dtype=torch.bfloat16),
             requires_grad=False,
@@ -1774,6 +1800,44 @@ class Engram(nn.Module):
             return_bias=False,
             prefix=prefix,
             disable_tp=self.use_sequence_parallel,
+        )
+
+    def _init_local_wkv(
+        self, input_size: int, quant_config: QuantizationConfig | None, prefix: str
+    ) -> None:
+        """Create the sibling TP shards of `wkv` for all-local mode."""
+        tp_size, rank = self.wkv.tp_size, self.wkv.tp_rank
+        if self.use_sequence_parallel or tp_size <= 1:
+            logger.warning(
+                "VLLM_ENGRAM_LOCAL_KV=2 is incompatible with this parallel "
+                "configuration; using the regular TP all-gather"
+            )
+            return
+        output_size = self.dim * (self.hc_mult + 1)
+        self._local_wkv_shards = []
+        for shard in range(tp_size):
+            index = -1
+            if shard != rank:
+                index = len(self.wkv_value)
+                self.wkv_value.append(
+                    ColumnParallelLinear(
+                        input_size,
+                        output_size,
+                        bias=False,
+                        gather_output=False,
+                        quant_config=quant_config,
+                        return_bias=False,
+                        prefix=prefix,
+                        tp_rank=shard,
+                        tp_size=tp_size,
+                    )
+                )
+            self._local_wkv_shards.append(index)
+        logger.info(
+            "VLLM_ENGRAM_LOCAL_KV=2: TP rank %d computes every Engram WKV "
+            "shard locally (%d sibling shards).",
+            rank,
+            len(self.wkv_value),
         )
 
     def _create_embedding(
@@ -1809,12 +1873,26 @@ class Engram(nn.Module):
     def prepare_embeddings(self, hash_ids: torch.Tensor) -> None:
         """Look up, or prefetch from host memory, rows before the decoder layers
         consume them; DP-sharded tables take the group's gathered hash IDs."""
-        rows = self.staged_rows[: hash_ids.shape[0]]
+        # Microbatches use disjoint row ranges of the shared staging buffer.
+        # DP-sharded tables stage dp_size rows for every local token row.
+        offset = dbo_current_ubatch_token_offset() * self.embed_tokens.dp_size
+        rows = self.staged_rows[offset : offset + hash_ids.shape[0]]
         assert rows.shape[0] == hash_ids.shape[0], "engram staging buffer too small"
         if self._prefetch_stream is None:
             self.embed_tokens.lookup(hash_ids, rows)
         else:
             self._start_prefetch(hash_ids, rows)
+
+    def _prefetch_done_event(self) -> torch.cuda.Event:
+        """The calling microbatch's lookup-done event."""
+        assert self._prefetch_done is not None
+        ubatch_id = dbo_current_ubatch_id()
+        if ubatch_id == 0:
+            return self._prefetch_done
+        events = self.__dict__.setdefault("_ubatch_prefetch_events", {})
+        if ubatch_id not in events:
+            events[ubatch_id] = torch.cuda.Event()
+        return events[ubatch_id]
 
     @eager_break_during_capture
     def _start_prefetch(self, hash_ids: torch.Tensor, rows: torch.Tensor) -> None:
@@ -1838,7 +1916,7 @@ class Engram(nn.Module):
             with torch.cuda.stream(stream):
                 self.embed_tokens.lookup(hash_ids, rows, background=True)
         assert self._prefetch_done is not None
-        self._prefetch_done.record(stream)
+        self._prefetch_done_event().record(stream)
 
     @eager_break_during_capture
     def _finish_prefetch(self, event: torch.cuda.Event) -> None:
@@ -1847,12 +1925,15 @@ class Engram(nn.Module):
 
     def _ready_rows(self, num_tokens: int) -> torch.Tensor:
         if self._prefetch_done is not None:
-            self._finish_prefetch(self._prefetch_done)
+            self._finish_prefetch(self._prefetch_done_event())
+        offset = dbo_current_ubatch_token_offset() * self.embed_tokens.dp_size
         if self.embed_tokens.dp_size > 1:
             slot = engram_gathered_num_tokens()
-            staged = self.staged_rows[: slot * self.embed_tokens.dp_size]
+            staged = self.staged_rows[
+                offset : offset + slot * self.embed_tokens.dp_size
+            ]
             return _gather_engram_rows(staged, num_tokens)
-        return self.staged_rows[:num_tokens]
+        return self.staged_rows[offset : offset + num_tokens]
 
     def set_column_gather(self, gather: Callable[[torch.Tensor], torch.Tensor]) -> None:
         """All-gather the TP-sharded heads and wkv output with `gather` (a
@@ -1899,6 +1980,8 @@ class Engram(nn.Module):
         """hidden_states: [T, hc_mult, dim]; hash_ids: [T, n_hash_cols] (all
         tokens, pre sequence-parallel shard); token_mask: [T], False shuts
         the gate so those positions pass through untouched."""
+        if self._local_wkv_shards is not None and self._batch is None:
+            return self._forward_all_local_wkv(hidden_states, hash_ids, token_mask)
         if self._batch is not None:
             kv = self.wkv(self._batch.wkv_input(self, hash_ids.shape[0]))
         else:
@@ -1917,6 +2000,27 @@ class Engram(nn.Module):
             if token_mask is not None:
                 token_mask = token_mask[start : start + num_kv_tokens]
 
+        return self._post_wkv(hidden_states, kv, token_mask, num_kv_tokens)
+
+    def _forward_all_local_wkv(
+        self,
+        hidden_states: torch.Tensor,
+        hash_ids: torch.Tensor,
+        token_mask: torch.Tensor | None,
+    ) -> torch.Tensor:
+        """Compute every WKV shard locally and run the unchanged post kernel."""
+        x = self.embed(hash_ids).flatten(-2)
+        kv_local = self.wkv.quant_method.apply(self.wkv, x, bias=None)
+        assert self._local_wkv_shards is not None
+        kv = torch.cat(
+            [
+                kv_local if index < 0 else self.wkv_value[index](x)
+                for index in self._local_wkv_shards
+            ],
+            dim=1,
+        )
+        num_kv_tokens = hash_ids.shape[0]
+        assert token_mask is None or token_mask.shape == (num_kv_tokens,)
         return self._post_wkv(hidden_states, kv, token_mask, num_kv_tokens)
 
     def _post_wkv(

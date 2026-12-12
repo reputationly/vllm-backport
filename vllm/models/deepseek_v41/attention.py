@@ -95,6 +95,7 @@ from vllm.v1.kv_cache_interface import (
     MLAAttentionSpec,
     get_kv_quant_mode,
 )
+from vllm.v1.worker.ubatching import dbo_current_ubatch_token_offset
 
 logger = init_logger(__name__)
 
@@ -1712,7 +1713,8 @@ class DeepseekV4Indexer(nn.Module):
                 )
                 if num_tokens > 0:
                     fill_short_context_topk_indices[(num_tokens,)](
-                        self.topk_indices_buffer,
+                        # Microbatch kernels address rows relative to their token slice.
+                        self.topk_indices_buffer[dbo_current_ubatch_token_offset() :],
                         positions,
                         TOP_K=self.topk_tokens,
                         COMPRESS_RATIO=self.compress_ratio,

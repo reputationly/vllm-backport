@@ -90,7 +90,13 @@ def all_gather_columns(x: torch.Tensor) -> torch.Tensor:
         x: This rank's columns of every row.
 
     """
+    from vllm.v1.worker.ubatching import dbo_in_ubatch_thread
+
     gather = _gathers.get(x.shape[-1] * x.element_size()) if x.dim() == 2 else None
+    if gather is not None and dbo_in_ubatch_thread():
+        # Each row size has one mailbox, which concurrent microbatch threads
+        # would overwrite before its first reader consumed it.
+        gather = None
     if gather is not None:
         out = gather.gather_columns(x)
         if out is not None:

@@ -159,6 +159,11 @@ def dbo_enabled(schedule: str | None = None) -> bool:
     return len(_THREAD_ID_TO_CONTEXT) > 0 and schedule in (None, _SCHEDULE)
 
 
+def dbo_in_ubatch_thread() -> bool:
+    """Whether the current thread is executing a DBO microbatch."""
+    return threading.get_ident() in _THREAD_ID_TO_CONTEXT
+
+
 def dbo_current_ubatch_id() -> int:
     if len(_THREAD_ID_TO_CONTEXT) == 0:
         return 0

@@ -24,6 +24,7 @@ from vllm.logger import enable_trace_function_call, init_logger
 from vllm.platforms import current_platform
 from vllm.transformers_utils.runai_utils import is_runai_obj_uri
 from vllm.utils import random_uuid
+from vllm.utils.dbo_pp import dbo_pp_opt_in
 from vllm.utils.math_utils import cdiv
 
 from .attention import AttentionConfig, HiSparseConfig
@@ -1555,6 +1556,7 @@ class VllmConfig:
             )
             and getattr(model_config.hf_text_config, "engram_layer_ids", None)
             and self.parallel_config.use_ubatching
+            and not dbo_pp_opt_in(os.environ.get("VLLM_DBO_PP_STAGES"))
         ):
             raise ValueError(
                 f"{model_config.architecture} Engram does not support DBO or "
@@ -3634,7 +3636,9 @@ class VllmConfig:
         schedule = parallel_config.dbo_schedule
         if self.lora_config is not None:
             unsupported.append("dual batch overlap with LoRA")
-        if parallel_config.pipeline_parallel_size > 1:
+        if parallel_config.pipeline_parallel_size > 1 and not dbo_pp_opt_in(
+            os.environ.get("VLLM_DBO_PP_STAGES")
+        ):
             unsupported.append("dual batch overlap with pipeline parallelism")
         if parallel_config.prefill_context_parallel_size > 1:
             unsupported.append("dual batch overlap with prefill context parallelism")

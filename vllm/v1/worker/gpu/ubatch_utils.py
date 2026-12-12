@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Microbatching (DBO) helpers for the V2 GPU model runner."""
 
+import os
 import threading
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -14,15 +15,26 @@ import torch
 from vllm.config import CUDAGraphMode, VllmConfig
 from vllm.distributed import get_dcp_group, get_tp_group
 from vllm.forward_context import (
+    BatchDescriptor,
     DPMetadata,
     ForwardContext,
     create_forward_context,
     override_forward_context,
+    set_forward_context,
 )
 from vllm.logger import init_logger
 from vllm.platforms import current_platform
 from vllm.sequence import IntermediateTensors
-from vllm.utils.torch_utils import current_stream
+from vllm.utils.dbo_pp import (
+    candidate_error_message,
+    candidate_microbatch_violation,
+    dbo_pp_stage_enabled,
+    decode_never_microbatched,
+    lookback_row_update,
+    parse_dbo_pp_stages,
+    validate_dbo_pp_stages,
+)
+from vllm.utils.torch_utils import async_tensor_h2d, current_stream
 from vllm.v1.kv_cache_interface import KVCacheConfig
 from vllm.v1.worker.gpu.attn_utils import build_slot_mappings_by_layer
 from vllm.v1.worker.gpu.cp_utils import prepare_dcp_local_seq_lens
@@ -52,6 +64,23 @@ class UBatchState(NamedTuple):
 
     slices: UBatchSlices
     forward_contexts: list[ForwardContext]
+    # None: every microbatch runs the whole model. "split": microbatch
+    # threads stop at the replay cut and the main thread runs replay whole.
+    # "whole": this step falls back to unsplit eager execution.
+    replay_mode: str | None = None
+    whole_step: dict[str, Any] | None = None
+    query_start_loc_np: Any | None = None
+    full_slot_mapping: dict[str, torch.Tensor] | None = None
+
+
+# PP+DBO is strictly opt-in through VLLM_DBO_PP_STAGES. A replay-owning
+# microbatched stage uses split mode when possible and otherwise falls back to
+# unsplit whole-batch execution for that step.
+_PP_RECV_EARLY_ASYNC_H2D = os.environ.get("VLLM_PP_RECV_EARLY") == "1"
+
+
+def _noop(*args: Any, **kwargs: Any) -> None:
+    return None
 
 
 def create_ubatch_slices(
@@ -281,6 +310,56 @@ def slice_model_inputs(
     return sliced
 
 
+def _slice_lookback_for_ubatch(
+    sliced: dict[str, Any],
+    model_inputs: dict[str, Any],
+    ubatch_slice: UBatchSlice,
+    query_start_loc_np: Any | None,
+) -> dict[str, Any]:
+    """Slice the Engram look-back rows for one microbatch.
+
+    Only the first row can straddle the microbatch cut. It continues the same
+    request exactly when adjacent request slices say that request spans the
+    cut; the number of in-step look-back tokens then comes from the request's
+    query_start_loc boundaries, never from position-continuity inference.
+    """
+    window = model_inputs.get("lookback_token_ids")
+    if window is None:
+        return sliced
+    req_slice, tok_slice = ubatch_slice.request_slice, ubatch_slice.token_slice
+    if tok_slice.start == 0 and req_slice.start == 0:
+        return sliced
+    # Keep the row count unchanged: kernels may read padding rows.
+    out = window.clone()
+    num_rows = req_slice.stop - req_slice.start
+    out[:num_rows] = window[req_slice.start : req_slice.stop]
+    request_index = req_slice.start
+    if (
+        tok_slice.start > 0
+        and query_start_loc_np is not None
+        # DP padding can extend the request slice past the real query_start_loc
+        # entries. Padding rows are already -1 and carry no look-back tokens.
+        and request_index + 1 < len(query_start_loc_np)
+    ):
+        row = window[request_index]
+        depth = row.shape[0]
+        count, source_start = lookback_row_update(
+            query_start_loc_np, request_index, tok_slice.start, depth
+        )
+        if count > 0:
+            input_ids = model_inputs.get("input_ids")
+            if input_ids is None:
+                raise NotImplementedError("DBO lookback splitting needs input_ids")
+            new_row = torch.empty_like(row)
+            new_row[:count] = input_ids[
+                source_start : tok_slice.start
+            ].flip(0).to(row.dtype)
+            new_row[count:] = row[: depth - count]
+            out[0] = new_row
+    sliced["lookback_token_ids"] = out
+    return sliced
+
+
 def merge_ubatch_outputs(outputs: list[Any]) -> Any:
     """Reassemble the full-batch model output from the per-microbatch ones.
 
@@ -289,6 +368,9 @@ def merge_ubatch_outputs(outputs: list[Any]) -> Any:
     pipeline ranks.
     """
     first = outputs[0]
+    if getattr(first, "split_replay_part", False):
+        # Split-replay parts are combined by the model after replay, not here.
+        return outputs
     if isinstance(first, IntermediateTensors):
         return IntermediateTensors(
             {
@@ -303,6 +385,18 @@ def merge_ubatch_outputs(outputs: list[Any]) -> Any:
     if first is None:
         return None
     return torch.cat(outputs, dim=0)
+
+
+def _split_replay_model(model: Any) -> Any:
+    """Find the wrapped model object that implements split replay, if any."""
+    m = model
+    for _ in range(4):
+        if m is None:
+            return None
+        if hasattr(m, "_finish_split_replay"):
+            return m
+        m = getattr(m, "language_model", None) or getattr(m, "model", None)
+    return None
 
 
 class UBatchRunner:
@@ -365,7 +459,23 @@ class UBatchRunner:
             )
             if pynccl_comm is not None:
                 pynccl_comm.bind_stream(self.comm_stream)
+                # Only stages selected for microbatching may receive the
+                # previous stage's tensors early on this stream.
+                if dbo_pp_stage_enabled(
+                    os.environ.get("VLLM_DBO_PP_STAGES"), _pipeline_rank()
+                ):
+                    from vllm.distributed import parallel_state
+
+                    register_early_pp_recv = getattr(
+                        parallel_state, "register_early_pp_recv", None
+                    )
+                    if register_early_pp_recv is not None:
+                        register_early_pp_recv(self.comm_stream, pynccl_comm, device)
         self._pending_finish: Callable[[], Any] | None = None
+        # Non-None when this stage owns decoder replay layers.
+        self._decoder_replay = getattr(model_state, "decoder_replay_layers", None)
+        self._pipeline_rank: int | None = None
+        self._last_split_mode_reason: str | None = None
         self.sm_control = create_sm_control_context(self.parallel_config)
         current_platform.prepare_ubatch_streams(
             self.device,
@@ -402,6 +512,137 @@ class UBatchRunner:
             input_batch, self.num_ubatches, uniform_token_count
         )
 
+        # Pure decode steps never build a replay batch; leave them on the
+        # stock microbatch path, including their FULL-graph capture/replay.
+        uses_replay_split = self._decoder_replay is not None and input_batch.has_prefill
+        if uses_replay_split:
+            if for_capture or cg_mode != CUDAGraphMode.NONE:
+                raise NotImplementedError(
+                    "microbatching on the replay stage runs eager only"
+                )
+            # Suppress per-microbatch replay batches; the whole batch builds one below.
+            self.model_state._prepare_replay_batch = _noop
+        try:
+            ubatch_state = self._prepare_ubatch_metadata(
+                input_batch, block_tables, slot_mappings, cg_mode, ubatch_slices,
+                for_capture,
+            )
+        finally:
+            if uses_replay_split:
+                del self.model_state._prepare_replay_batch
+        if not uses_replay_split:
+            return ubatch_state
+        num_reqs = input_batch.num_reqs
+        # Mirror DeepseekV41ModelState.prepare_attn without reusing a metadata buffer.
+        replay_start_np = np.where(
+            input_batch.is_prefilling_np[:num_reqs],
+            self.model_state._replay_start_np[input_batch.idx_mapping_np[:num_reqs]],
+            0,
+        ).astype(np.int32)
+        if _PP_RECV_EARLY_ASYNC_H2D and self.device.type == "cuda":
+            # A pinned staging copy avoids a blocking host-to-device copy.
+            replay_start = async_tensor_h2d(replay_start_np, self.device)
+        else:
+            replay_start = torch.from_numpy(replay_start_np).to(self.device)
+        self.model_state._prepare_replay_batch(
+            input_batch,
+            cg_mode,
+            block_tables,
+            slot_mappings,
+            self.attn_groups,
+            self.kv_cache_config,
+            replay_start,
+        )
+        inner = _split_replay_model(self.model_state.model)
+        replay_batch = self._decoder_replay.replay_batch
+        if replay_batch is None:
+            why = "no whole-batch replay batch"
+        elif (
+            replay_batch.run_graph is not None
+            or replay_batch.num_padded is not None
+            or replay_batch.forward_context.batch_descriptor.num_tokens
+            != replay_batch.rows.numel()
+        ):
+            why = "replay uses a CUDA graph or padding"
+        elif inner is None:
+            why = (
+                f"model {type(self.model_state.model).__name__} "
+                "does not implement split replay"
+            )
+        elif not inner.supports_split_replay():
+            why = "model does not support split replay"
+        else:
+            why = ""
+        if why != self._last_split_mode_reason:
+            if self._pipeline_rank is None:
+                self._pipeline_rank = _pipeline_rank()
+            # Log only when the reason changes.
+            logger.info(
+                "DBO replay stage %d: %s (%d rows, %d requests)",
+                self._pipeline_rank,
+                "split microbatches with whole-batch replay"
+                if not why
+                else "whole batch: " + why,
+                input_batch.num_tokens_after_padding,
+                num_reqs,
+            )
+            self._last_split_mode_reason = why
+        if why:
+            return self._prepare_whole_step(
+                input_batch,
+                block_tables,
+                slot_mappings,
+                cg_mode,
+                ubatch_slices,
+                dp_sync_state,
+            )
+        return ubatch_state._replace(replay_mode="split")
+
+    def _prepare_whole_step(
+        self,
+        input_batch: InputBatch,
+        block_tables: tuple[torch.Tensor, ...],
+        slot_mappings: torch.Tensor,
+        cg_mode: CUDAGraphMode,
+        ubatch_slices: UBatchSlices,
+        dp_sync_state: Any | None,
+    ) -> UBatchState:
+        """Build unsplit whole-batch metadata, including the replay batch."""
+        attn_metadata = self.model_state.prepare_attn(
+            input_batch,
+            cg_mode,
+            block_tables,
+            slot_mappings,
+            self.attn_groups,
+            self.kv_cache_config,
+        )
+        return UBatchState(
+            slices=ubatch_slices,
+            forward_contexts=[],
+            replay_mode="whole",
+            whole_step=dict(
+                attn_metadata=attn_metadata,
+                num_tokens=input_batch.num_tokens_after_padding,
+                slot_mapping=build_slot_mappings_by_layer(
+                    slot_mappings, self.kv_cache_config
+                ),
+                is_padding=input_batch.is_padding,
+                num_tokens_across_dp=(
+                    dp_sync_state.num_tokens_across_dp if dp_sync_state else None
+                ),
+            ),
+        )
+
+    def _prepare_ubatch_metadata(
+        self,
+        input_batch: InputBatch,
+        block_tables: tuple[torch.Tensor, ...],
+        slot_mappings: torch.Tensor,
+        cg_mode: CUDAGraphMode,
+        ubatch_slices: UBatchSlices,
+        for_capture: bool,
+    ) -> UBatchState:
+        """Build attention metadata for every microbatch."""
         attn_metadata = []
         slot_mappings_by_layer = []
         is_padding = []
@@ -441,6 +682,10 @@ class UBatchRunner:
             slices=ubatch_slices,
             forward_contexts=self._make_forward_contexts(
                 ubatch_slices, attn_metadata, slot_mappings_by_layer, is_padding
+            ),
+            query_start_loc_np=input_batch.query_start_loc_np,
+            full_slot_mapping=build_slot_mappings_by_layer(
+                slot_mappings, self.kv_cache_config
             ),
         )
 
@@ -488,6 +733,38 @@ class UBatchRunner:
         model_inputs: dict[str, Any],
         ubatch_state: UBatchState,
     ) -> Any:
+        if ubatch_state.replay_mode == "whole":
+            # Run this step unsplit with the stock eager forward context.
+            w = ubatch_state.whole_step
+            assert w is not None
+            with set_forward_context(
+                w["attn_metadata"],
+                self.vllm_config,
+                num_tokens=w["num_tokens"],
+                cudagraph_runtime_mode=CUDAGraphMode.NONE,
+                batch_descriptor=BatchDescriptor(num_tokens=w["num_tokens"]),
+                num_tokens_across_dp=w["num_tokens_across_dp"],
+                slot_mapping=w["slot_mapping"],
+                is_padding=w["is_padding"],
+            ):
+                return model(**model_inputs)
+        if ubatch_state.replay_mode == "split":
+            inner = _split_replay_model(model)
+            assert inner is not None
+            inner._split_replay_active = True
+            try:
+                parts = self.begin_capturable_run(model, model_inputs, ubatch_state)()
+            finally:
+                inner._split_replay_active = False
+            positions = model_inputs["positions"]
+            assert positions.ndim == 1
+            return inner._finish_split_replay(
+                parts,
+                [s.token_slice.start for s in ubatch_state.slices],
+                model_inputs.get("input_ids"),
+                positions,
+                ubatch_state.full_slot_mapping,
+            )
         finish = self.begin_capturable_run(model, model_inputs, ubatch_state)
         return finish()
 
@@ -567,7 +844,12 @@ class UBatchRunner:
                 target=run_ubatch,
                 args=(
                     ubatch_context,
-                    slice_model_inputs(model_inputs, ubatch_slice.token_slice),
+                    _slice_lookback_for_ubatch(
+                        slice_model_inputs(model_inputs, ubatch_slice.token_slice),
+                        model_inputs,
+                        ubatch_slice,
+                        ubatch_state.query_start_loc_np,
+                    ),
                 ),
             )
             threads.append(thread)
@@ -607,6 +889,12 @@ class UBatchRunner:
             self._pending_finish = None
 
 
+def _pipeline_rank() -> int:
+    from vllm.distributed.parallel_state import get_pp_group
+
+    return get_pp_group().rank_in_group
+
+
 def maybe_build_ubatch_runner(
     vllm_config: VllmConfig,
     device: torch.device,
@@ -628,6 +916,57 @@ def maybe_build_ubatch_runner(
         and parallel_config.dbo_schedule == "dispatch-combine-overlap"
     ):
         return None
+
+    stages_env = os.environ.get("VLLM_DBO_PP_STAGES")
+    if stages_env is not None and parse_dbo_pp_stages(stages_env):
+        from vllm.distributed.parallel_state import get_pp_group
+
+        pp_group = get_pp_group()
+        stages = validate_dbo_pp_stages(stages_env, pp_group.world_size)
+        pp_rank = pp_group.rank_in_group
+        if pp_rank not in stages:
+            logger.info_once("DBO microbatching is off on this PP stage.")
+            return None
+
+        inner = _split_replay_model(model_state.model)
+        if (
+            inner is not None
+            and getattr(inner, "candidate_block_buffer", None) is not None
+        ):
+            source = getattr(inner.config, "candidate_source_layer_id", -1)
+            # Split replay keeps candidate writer/reader layers out of
+            # microbatch threads only for prefill/mixed steps. Pure decode
+            # steps use the stock full-model microbatch path, so a decode
+            # threshold that permits microbatching cannot rely on that split.
+            decode_can_microbatch = not decode_never_microbatched(
+                vllm_config.parallel_config.dbo_decode_token_threshold,
+                vllm_config.scheduler_config.max_num_seqs,
+                vllm_config.speculative_config.num_speculative_tokens
+                if vllm_config.speculative_config is not None
+                else 0,
+            )
+            split_replay = (
+                inner.decoder_replay_layers is not None
+                and inner.supports_split_replay()
+                and not decode_can_microbatch
+            )
+            if candidate_microbatch_violation(
+                inner.start_layer,
+                inner.end_layer,
+                source,
+                inner.decoder_replay_start,
+                split_replay,
+            ):
+                raise ValueError(
+                    candidate_error_message(
+                        pp_rank, inner.start_layer, inner.end_layer, source
+                    )
+                )
+        logger.info(
+            "DBO microbatching is on for PP stage %d (replay split: %s).",
+            pp_rank,
+            getattr(model_state, "decoder_replay_layers", None) is not None,
+        )
 
     logger.info_once("Dual batch overlap is enabled.")
     return UBatchRunner(

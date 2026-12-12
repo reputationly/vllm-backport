@@ -255,7 +255,15 @@ class PoolEngramBatch(EngramBatch):
             )
 
     @classmethod
-    def create(cls, layers: list[Engram], max_tokens: int) -> "EngramBatch | None":
+    def create(
+        cls,
+        layers: list[Engram],
+        max_tokens: int,
+        disable_for_ubatch: bool = False,
+    ) -> "EngramBatch | None":
+        if disable_for_ubatch:
+            # The prefetch state and FP8 staging buffers are shared per step.
+            return None
         if (
             not layers
             or any(layer.embed_tokens.packed_fp4 for layer in layers)

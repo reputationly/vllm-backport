@@ -34,6 +34,7 @@ the threshold go to the lowest positions) and list them in ascending order.
 An explicit backend keeps vLLM's shared candidate and top-k kernels.
 """
 
+import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -78,6 +79,10 @@ from vllm.v1.attention.backends.mla.indexer import (
     DeepseekV32IndexerMetadata,
     dense_logits_rows,
 )
+from vllm.v1.worker.ubatching import (
+    dbo_current_ubatch_token_offset,
+    dbo_in_ubatch_thread,
+)
 from vllm.v1.worker.workspace import current_workspace_manager
 
 from . import mqa_logits as logits_kernels
@@ -89,6 +94,18 @@ from .topk import decode_topk, workspace_bytes
 
 if TYPE_CHECKING:
     from .all_gather import AmpereAllGather
+
+# Optional prefill-logits row grouping. Each grouped row still accumulates its
+# scores in the same order, so group=1 and group=N are bit-identical; grouping
+# only saves repeated key decode work. The default is exactly the stock launch.
+VLLM_MQA_PREFILL_GROUP = max(
+    1, int(os.environ.get("VLLM_MQA_PREFILL_GROUP", "1") or "1")
+)
+
+
+def _vllm_mqa_prefill_group() -> int:
+    return VLLM_MQA_PREFILL_GROUP
+
 
 # MXFP4 keys: 64 packed value bytes and 4 UE8M0 scale bytes per 128 dims.
 _VALUE_BYTES, _SCALE_BYTES = 64, 4
@@ -241,6 +258,14 @@ def _prefill_topk(
             topk.fill_(-1)
             continue
         step = min(dense_logits_rows(chunk.max_seqlen_k), logits_kernels.MAX_ROWS)
+        # Group rows only within a single-request chunk: those rows share the
+        # same key start, as the grouped kernel requires.
+        group_kwargs = {}
+        want_group = _vllm_mqa_prefill_group()
+        if want_group > 1 and chunk.num_reqs == 1:
+            group = min(want_group, logits_kernels.THREADS // q_values.shape[1])
+            if group > 1:
+                group_kwargs = {"group": group}
         for sub in range(0, row_end - row_start, step):
             rows = slice(sub, min(sub + step, row_end - row_start))
             tokens = slice(row_start + rows.start, row_start + rows.stop)
@@ -254,6 +279,7 @@ def _prefill_topk(
                 row_ks[rows],
                 row_ke[rows],
                 chunk.max_seqlen_k,
+                **group_kwargs,
             )
             row_ends = row_ke[rows] - row_ks[rows]
             _select(
@@ -387,6 +413,11 @@ def _gather_topk_shares(
     first = tp_group.rank_in_group * share_rows
     local = shares[first : first + share_rows]
     gather = _ampere_all_gather
+    if dbo_in_ubatch_thread():
+        # The Lamport path uses rows past `rows` inside the shared top-k
+        # buffer as gather scratch. In a microbatch those rows belong to the
+        # next microbatch, so use the private-share path instead.
+        gather = None
     if gather is not None and gather.supports(local, shares):
         if filled < share_rows:
             local[filled:] = -1
@@ -664,7 +695,8 @@ class AmpereSparseAttnIndexer(SparseAttnIndexer):
             self.head_dim,
             self.max_model_len,
             self.max_total_seq_len,
-            self.topk_indices_buffer,
+            # Microbatch kernels address rows relative to their token slice.
+            self.topk_indices_buffer[dbo_current_ubatch_token_offset() :],
             _encode_layer_name(self.dense_mha_metadata_layer_name),
             candidate_blocks=self.candidate_blocks,
             candidate_block_size=self.candidate_block_size,

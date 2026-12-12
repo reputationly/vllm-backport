@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+import os
 import typing
 from collections.abc import Callable, Iterable
 from functools import partial
@@ -17,12 +18,14 @@ from vllm.distributed import (
     get_pp_group,
     get_tensor_model_parallel_world_size,
     get_tp_group,
+    parallel_state,
 )
 from vllm.distributed.utils import get_pp_indices
 from vllm.forward_context import (
     get_forward_context,
     in_piecewise_cudagraph,
     is_forward_context_available,
+    override_forward_context,
 )
 from vllm.logger import init_logger
 from vllm.model_executor.kernels.mhc.tilelang import (
@@ -98,9 +101,10 @@ from vllm.models.deepseek_v41.nvidia.flashinfer_sparse import (
 from vllm.models.deepseek_v41.nvidia.flashmla import DeepseekV4FlashMLAAttention
 from vllm.platforms import current_platform
 from vllm.sequence import IntermediateTensors
+from vllm.utils.dbo_pp import dbo_pp_opt_in, dbo_pp_stage_enabled
 from vllm.utils.math_utils import cdiv
 from vllm.v1.attention.backends.registry import AttentionBackendEnum
-from vllm.v1.worker.ubatching import dbo_current_ubatch_id
+from vllm.v1.worker.ubatching import dbo_current_ubatch_id, dbo_in_ubatch_thread
 
 from ..common.engram import (
     Engram,
@@ -783,7 +787,11 @@ class DeepseekV4DecoderLayer(nn.Module):
             reduce_results=self.fuse_mhc_all_reduce,
             boundary_weight=self.hc_ffn_boundary_weight,
         )
-        if self.fuse_mhc_all_reduce and self.ffn.defers_finalize(x.shape[0]):
+        if (
+            self.fuse_mhc_all_reduce
+            and not dbo_in_ubatch_thread()
+            and self.ffn.defers_finalize(x.shape[0])
+        ):
             # The next layer's first boundary finalizes it with the all-reduce.
             x = self.ffn.forward_unfinalized(x, input_ids)
         else:
@@ -856,6 +864,41 @@ class DeepseekV4DecoderLayer(nn.Module):
         self.attn.forward_kv(positions, x)
 
 
+class SplitReplayPart(typing.NamedTuple):
+    """One microbatch's layer inputs after the replay-cut KV write."""
+
+    hidden_states: torch.Tensor
+    pre_mix: torch.Tensor | None
+    post_mix: torch.Tensor | None
+    res_mix: torch.Tensor | None
+    residual: torch.Tensor | None
+
+    split_replay_part = True
+
+
+def _gather_split_rows(
+    parts: list[torch.Tensor], offsets: list[int], rows: torch.Tensor
+) -> torch.Tensor:
+    """Gather `rows` from adjacent microbatch outputs without concatenating them.
+
+    `offsets[i]` is the row of the parent batch at which `parts[i]` starts.
+    """
+    out = None
+    for part, offset in zip(parts, offsets):
+        n = part.shape[0]
+        if n == 0:
+            continue
+        local = rows - offset
+        picked = part.index_select(0, local.clamp(0, n - 1))
+        if out is None:
+            out = picked
+        else:
+            inside = ((local >= 0) & (local < n)).view(-1, *([1] * (picked.dim() - 1)))
+            out = torch.where(inside, picked, out)
+    assert out is not None
+    return out
+
+
 class DeepseekV4Model(nn.Module, EagleModelMixin):
     supports_aux_hidden_states_over_pp = True
 
@@ -884,15 +927,20 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
         if needs_relay and (
             self.parallel_config.prefill_context_parallel_size != 1
             or self.parallel_config.decode_context_parallel_size != 1
-            or self.parallel_config.use_ubatching
+            or (
+                self.parallel_config.use_ubatching
+                # Pipeline relay copies use per-microbatch row offsets when
+                # PP+DBO is explicitly enabled.
+                and not dbo_pp_opt_in(os.environ.get("VLLM_DBO_PP_STAGES"))
+            )
             or vllm_config.speculative_config is not None
             or vllm_config.kv_transfer_config is not None
             or not attn_cls.supports_pipeline_relay
         ):
             raise NotImplementedError(
                 "DeepSeek-V4.1 cross-stage cache relay requires packed FlashMLA "
-                "or SM80 caches and PCP=DCP=1, without microbatching, "
-                "speculative decoding or KV transfer."
+                "or SM80 caches and PCP=DCP=1, without speculative decoding or "
+                "KV transfer; microbatching requires VLLM_DBO_PP_STAGES."
             )
         pp_rank = get_pp_group().rank_in_group if needs_relay else 0
         self.pipeline_relay = (
@@ -1095,6 +1143,12 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                 if getattr(layer, "engram", None) is not None
             ],
             vllm_config.scheduler_config.max_num_batched_tokens,
+            disable_for_ubatch=(
+                vllm_config.parallel_config.use_ubatching
+                and dbo_pp_stage_enabled(
+                    os.environ.get("VLLM_DBO_PP_STAGES"), get_pp_group().rank_in_group
+                )
+            ),
         )
         # SM80 and SM90 gather the Engram columns, and the logits (in the
         # causal LM), with the Lamport kernel of columns.py.
@@ -1122,6 +1176,8 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
         # (decoder_replay_layers.py).
         self.decoder_replay_layers: DecoderReplayLayers | None = None
         self.decoder_replay_start = self.end_layer
+        # Set by the microbatch runner while split replay is active.
+        self._split_replay_active = False
         cut = max(config.kv_source_layer_ids)
         if (
             cut < self.end_layer - 1
@@ -1253,6 +1309,24 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
         lookback_token_ids: torch.Tensor | None = None,
         decode_step: "DecodeStep | None" = None,
     ) -> torch.Tensor | IntermediateTensors:
+        return self._forward_impl(
+            input_ids,
+            positions,
+            intermediate_tensors,
+            inputs_embeds,
+            lookback_token_ids,
+            decode_step,
+        )
+
+    def _forward_impl(
+        self,
+        input_ids: torch.Tensor,
+        positions: torch.Tensor,
+        intermediate_tensors: IntermediateTensors | None,
+        inputs_embeds: torch.Tensor | None = None,
+        lookback_token_ids: torch.Tensor | None = None,
+        decode_step: "DecodeStep | None" = None,
+    ) -> torch.Tensor | IntermediateTensors:
         # A specialized decode step embeds from the executor's copy of the
         # table, which writes the first layer's hc streams too.
         embedding = (
@@ -1270,6 +1344,9 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                 hidden_states = self.embed_input_ids(input_ids)
         else:
             assert intermediate_tensors is not None
+            # The inputs have been copied out of the fixed early-receive
+            # buffers; the next receive may overwrite them after this point.
+            parallel_state.mark_pp_recv_inputs_copied()
             hidden_states = intermediate_tensors["hidden_states"]
             if self.pipeline_relay is not None:
                 self.pipeline_relay.transfer(
@@ -1390,6 +1467,26 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
         )
         late_aux: list[torch.Tensor] = []
         if self.decoder_replay_layers is not None:
+            if self._split_replay_active and dbo_in_ubatch_thread():
+                # Microbatch threads stop after the replay-cut layer's KV
+                # write; the main thread runs replay whole after they join.
+                if aux_hidden_by_layer or not isinstance(hidden_states, torch.Tensor):
+                    raise NotImplementedError(
+                        "split replay needs finalized hidden states and "
+                        "no aux hidden states before the replay layers"
+                    )
+                self.decoder_replay_layers.write_batch_kv(
+                    hidden_states,
+                    positions,
+                    local_input_ids,
+                    pre_mix,
+                    post_mix,
+                    res_mix,
+                    residual,
+                )
+                return SplitReplayPart(
+                    hidden_states, pre_mix, post_mix, res_mix, residual
+                )
             hidden_states, pre_mix, *late_aux = self.decoder_replay_layers(
                 hidden_states,
                 positions,
@@ -1411,6 +1508,26 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                 full_num_tokens,
             )
 
+        return self._finish_forward(
+            hidden_states,
+            pre_mix,
+            positions,
+            aux_hidden_by_layer,
+            late_aux,
+            full_num_tokens,
+        )
+
+    def _finish_forward(
+        self,
+        hidden_states: torch.Tensor,
+        pre_mix: torch.Tensor | None,
+        positions: torch.Tensor,
+        aux_hidden_by_layer: dict[int, torch.Tensor],
+        late_aux: list[torch.Tensor],
+        full_num_tokens: int,
+        slot_mappings_by_layer: dict[str, torch.Tensor] | None = None,
+    ) -> torch.Tensor | IntermediateTensors:
+        """The forward tail after decoder replay."""
         aux_hidden_states = [
             aux_hidden_by_layer[layer_id]
             for layer_id in self.aux_hidden_state_layers
@@ -1432,6 +1549,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                             positions,
                             self.topk_indices_buffer,
                             self.candidate_block_buffer,
+                            slot_mappings_by_layer=slot_mappings_by_layer,
                         )
                         if self.pipeline_relay is not None
                         else {}
@@ -1460,6 +1578,82 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
         if len(aux_hidden_states) > 0:
             return hidden_states, aux_hidden_states
         return hidden_states
+
+    def supports_split_replay(self) -> bool:
+        """Whether this stage can run replay whole after split microbatches."""
+        return (
+            self.decoder_replay_layers is not None
+            and not self.use_sequence_parallel
+            and self.parallel_config.prefill_context_parallel_size == 1
+            and not any(
+                i < self.decoder_replay_start for i in self.aux_hidden_state_layers
+            )
+        )
+
+    def _finish_split_replay(
+        self,
+        parts: list["SplitReplayPart"],
+        offsets: list[int],
+        input_ids: torch.Tensor | None,
+        positions: torch.Tensor,
+        slot_mappings_by_layer: dict[str, torch.Tensor] | None = None,
+    ) -> torch.Tensor | IntermediateTensors:
+        """Run decoder replay whole after the microbatch threads join.
+
+        Rows are gathered directly from the per-microbatch outputs, replayed,
+        scattered back into full-batch-shaped tensors, and passed through the
+        normal forward tail. `offsets[i]` is the parent-batch row where part
+        `i` starts.
+        """
+        layers = self.decoder_replay_layers
+        assert layers is not None
+        replay_batch = layers.replay_batch
+        assert replay_batch is not None and replay_batch.run_graph is None
+        assert replay_batch.num_padded is None
+        rows = replay_batch.rows
+        num_tokens = positions.shape[0]
+        assert sum(p[0].shape[0] for p in parts) == num_tokens
+        if self.use_native_mega_moe and input_ids is not None:
+            input_ids = input_ids.to(torch.int64)
+        gathered = []
+        for k in range(5):
+            values = [p[k] for p in parts]
+            if values[0] is None:
+                # A stage beginning exactly at the replay cut owns no pre-cut
+                # layer, so its carried state legitimately starts as None.
+                assert all(value is None for value in values)
+                gathered.append(None)
+            else:
+                assert all(value is not None for value in values)
+                gathered.append(_gather_split_rows(values, offsets, rows))
+        hidden_rows, pre_mix, post_mix, res_mix, residual = gathered
+        with override_forward_context(replay_batch.forward_context):
+            row_outputs = self._run_replay_layers(
+                hidden_rows,
+                positions.index_select(0, rows),
+                None if input_ids is None else input_ids.index_select(0, rows),
+                pre_mix,
+                post_mix,
+                res_mix,
+                residual,
+            )
+        # As in DecoderReplayLayers._run, unrecomputed rows are never read.
+        hidden_states, pre_mix, *late_aux = (
+            out.new_zeros((num_tokens, *out.shape[1:])).index_copy_(
+                0, rows, out[: rows.numel()]
+            )
+            for out in row_outputs
+        )
+        out = self._finish_forward(
+            hidden_states,
+            pre_mix,
+            positions,
+            {},
+            late_aux,
+            num_tokens,
+            slot_mappings_by_layer,
+        )
+        return out
 
     def _mega_gate_metadata(
         self, input_ids: torch.Tensor | None
@@ -1644,7 +1838,14 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                 "the pipeline stage holding the last KV source layer must also "
                 "hold every layer after it"
             )
-        elif self.use_sequence_parallel or parallel_config.use_ubatching:
+        elif self.use_sequence_parallel or (
+            parallel_config.use_ubatching
+            # With opt-in PP+DBO, unlisted stages never build a microbatch
+            # runner. Listed stages keep replay through split-replay mode:
+            # microbatch threads stop at the replay-cut KV write and the main
+            # thread runs the replay layers whole.
+            and not dbo_pp_opt_in(os.environ.get("VLLM_DBO_PP_STAGES"))
+        ):
             reason = (
                 "the replay-layer batch shrinks per rank, which sequence and "
                 "microbatching cannot follow"
@@ -1783,6 +1984,22 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                     )
                     weight_loader(param, loaded_weight)
                     loaded_params.add(name)
+                    # In all-local Engram WKV mode, the sibling shards load
+                    # the same checkpoint weight through their own TP loaders.
+                    if ".engram.wkv." in name:
+                        twin_index = 0
+                        while True:
+                            twin_name = name.replace(
+                                ".engram.wkv.", f".engram.wkv_value.{twin_index}."
+                            )
+                            twin_param = params_dict.get(twin_name)
+                            if twin_param is None:
+                                break
+                            getattr(twin_param, "weight_loader", default_weight_loader)(
+                                twin_param, loaded_weight
+                            )
+                            loaded_params.add(twin_name)
+                            twin_index += 1
                     continue
 
         return loaded_params

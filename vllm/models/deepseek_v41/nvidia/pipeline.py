@@ -13,6 +13,7 @@ from torch import nn
 from vllm.forward_context import get_forward_context
 from vllm.model_executor.layers.attention_layer_base import AttentionLayerBase
 from vllm.v1.core.single_type_kv_cache_manager import FullAttentionManager
+from vllm.v1.worker.ubatching import dbo_current_ubatch_token_offset
 
 if TYPE_CHECKING:
     from vllm.config import VllmConfig
@@ -250,6 +251,7 @@ class PipelineRelay(nn.Module):
         topk: torch.Tensor,
         candidates: torch.Tensor | None,
         intermediate_tensors: IntermediateTensors | None = None,
+        slot_mappings_by_layer: dict[str, torch.Tensor] | None = None,
     ) -> dict[str, torch.Tensor]:
         from vllm.models.deepseek_v41.common.ops.fused_compress_quant_cache import (
             copy_pipeline_cache_rows,
@@ -263,22 +265,35 @@ class PipelineRelay(nn.Module):
             tensors = self.empty_tensors(boundary, positions.numel(), positions.device)
         context = get_forward_context()
         metadata = context.attn_metadata
-        if not isinstance(metadata, dict) or not metadata:
+        if slot_mappings_by_layer is None and (
+            not isinstance(metadata, dict) or not metadata
+        ):
             return tensors
         for key, prefix, source, _ in self._cache_entries(boundary):
+            if slot_mappings_by_layer is not None:
+                slot_mapping = slot_mappings_by_layer[prefix]
+            else:
+                slot_mapping = cast(Any, metadata)[prefix].slot_mapping
             copy_pipeline_cache_rows(
                 self.context[prefix].kv_cache,
                 tensors[key],
                 positions,
-                cast(Any, metadata[prefix]).slot_mapping,
+                slot_mapping,
                 self.config.compress_ratios[source],
                 scatter=importing,
             )
+        # Top-k and candidate rows are indexed by token row in the unsplit
+        # batch. Microbatch threads own disjoint row ranges of those shared
+        # buffers; the relay tensors themselves are already sliced per
+        # microbatch before the model is called.
+        offset = dbo_current_ubatch_token_offset()
+        num_tokens = positions.numel()
         for key, buffer in (("pp_topk", topk), ("pp_candidates", candidates)):
             if key in tensors:
                 assert buffer is not None
+                rows = buffer[offset : offset + num_tokens]
                 if importing:
-                    buffer[: positions.numel()].copy_(tensors[key])
+                    rows.copy_(tensors[key])
                 else:
-                    tensors[key].copy_(buffer[: positions.numel()])
+                    tensors[key].copy_(rows)
         return tensors

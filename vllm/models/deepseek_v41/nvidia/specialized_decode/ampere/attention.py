@@ -44,6 +44,7 @@ from vllm.models.deepseek_v41.sparse_mla import (
     DeepseekV4FlashMLAMetadata,
 )
 from vllm.platforms.interface import DeviceCapability
+from vllm.v1.worker.ubatching import dbo_current_ubatch_token_offset
 
 from . import AMPERE_CAPABILITY, rope_table_f32
 from .indexer import AmpereIndexer, AmpereIndexerCache
@@ -238,7 +239,10 @@ class DeepseekV41AmpereAttention(DeepseekV4Attention):
                 assert swa_metadata.is_valid_token is not None
                 compressed_indices, compressed_lens = (
                     compute_global_topk_indices_and_lens(
-                        self.topk_indices_buffer[rows],
+                        # Read this microbatch's rows of the shared top-k buffer.
+                        self.topk_indices_buffer[dbo_current_ubatch_token_offset() :][
+                            rows
+                        ],
                         swa_metadata.token_to_req_indices[rows],
                         compressed_metadata.block_table,
                         compressed_metadata.block_size // self.compress_ratio,

@@ -21,6 +21,7 @@ from vllm.model_executor.layers.fused_moe.moe_output import (
 )
 from vllm.platforms import current_platform
 from vllm.triton_utils import tl, triton
+from vllm.utils.dbo_pp import decode_never_microbatched
 from vllm.utils.deep_gemm import is_deep_gemm_supported
 from vllm.utils.import_utils import has_cutedsl
 
@@ -101,9 +102,18 @@ def use_ampere_mhc() -> bool:
 def supports_ampere_mhc_overlap(vllm_config: VllmConfig) -> bool:
     """Whether FULL graphs on SM80 and SM90 compute the mHC coefficients on
     a side stream: only for a hidden size the SM80 kernels take (otherwise
-    the TileLang kernels run in order), and not with micro-batching, which
-    the single ticket workspace rules out."""
-    if not use_ampere_mhc() or vllm_config.parallel_config.use_ubatching:
+    the TileLang kernels run in order). DBO keeps them only when its decode
+    threshold makes decode micro-batching impossible; microbatch threads
+    themselves are excluded per step in `_ampere_mhc`."""
+    parallel = vllm_config.parallel_config
+    decode_can_microbatch = parallel.use_ubatching and not decode_never_microbatched(
+        parallel.dbo_decode_token_threshold,
+        vllm_config.scheduler_config.max_num_seqs,
+        vllm_config.speculative_config.num_speculative_tokens
+        if vllm_config.speculative_config is not None
+        else 0,
+    )
+    if not use_ampere_mhc() or decode_can_microbatch:
         return False
     from ..specialized_decode.ampere.mhc import HC, supports
 
@@ -122,6 +132,13 @@ def prepare_ampere_mhc(hidden_size: int) -> None:
 
 def _ampere_mhc(residual: torch.Tensor, norm_weight: torch.Tensor | None) -> bool:
     """Whether a boundary over `residual` takes the SM80 CuTe DSL kernels."""
+    from vllm.v1.worker.ubatching import dbo_in_ubatch_thread
+
+    if dbo_in_ubatch_thread():
+        # The kernels use one ticket workspace. Even when decode-only steps
+        # may use the overlap, overlapping microbatch threads must leave it
+        # alone and take the in-order TileLang kernels.
+        return False
     if norm_weight is None or not 0 < residual.shape[0] <= ampere_mhc_max_tokens():
         return False
     from ..specialized_decode.ampere.mhc import supports
@@ -429,7 +446,13 @@ def boundary_all_reduce(x: torch.Tensor) -> torch.Tensor:
     """The TP all-reduce of a partial sum the model reduces itself (a
     sublayer output, the embedding's vocabulary shards): the SM80 two-shot
     Lamport kernel for the rows it takes, else the TP group's."""
-    if _ampere_all_reduce is not None and _ampere_all_reduce.supports(x):
+    from vllm.v1.worker.ubatching import dbo_in_ubatch_thread
+
+    if (
+        _ampere_all_reduce is not None
+        and not dbo_in_ubatch_thread()
+        and _ampere_all_reduce.supports(x)
+    ):
         return _ampere_all_reduce(x)
     return get_tp_group().all_reduce(x)
 
