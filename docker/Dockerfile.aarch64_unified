@@ -1,0 +1,20 @@
+# Unified A100 (sm80) image: the rc5 base plus this commit's vllm/ Python tree.
+# Valid only while csrc/cmake/requirements are unchanged since the base commit
+# (build-arm64-unified.yml guards this). unified_deleted.txt lists vllm/ files
+# deleted since the base commit; the workflow generates it.
+ARG BASE_IMAGE=arronlee/vllm-backport:arm64-sm80-base-rc5-0ba926a0
+FROM ${BASE_IMAGE}
+ARG GIT_SHA=unknown
+COPY vllm/ /tmp/vllm-src/
+COPY docker/unified_deleted.txt /tmp/deleted.txt
+RUN set -eux; \
+    find /tmp/vllm-src -name '*.so' -delete; \
+    find /tmp/vllm-src -name '__pycache__' -type d -prune -exec rm -rf {} +; \
+    P="$(python3 -c 'import vllm, os; print(os.path.dirname(vllm.__file__))')"; \
+    find "$P" -name '__pycache__' -type d -prune -exec rm -rf {} +; \
+    cp -a /tmp/vllm-src/. "$P/"; \
+    while read -r f; do [ -n "$f" ] && rm -f "$P/${f#vllm/}"; done < /tmp/deleted.txt; \
+    rm -rf /tmp/vllm-src /tmp/deleted.txt; \
+    python3 -c "import vllm; print('vllm', vllm.__version__)"; \
+    ! python3 -c "import vllm_ernie" 2>/dev/null
+LABEL org.opencontainers.image.revision=${GIT_SHA}
