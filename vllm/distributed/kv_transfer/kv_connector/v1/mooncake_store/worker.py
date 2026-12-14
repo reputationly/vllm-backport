@@ -1824,8 +1824,17 @@ class MooncakeStoreWorker:
         else:
             local_hostname = rdma_utils.get_requester_local_hostname(get_ip())
 
+        self._store_config = store_config
+        self._store_local_hostname = local_hostname
         self.store = MooncakeDistributedStore()
-        self.store_service = MooncakeStoreService(self.store)
+        rebuild_store = (
+            self._rebuild_dummy_store
+            if self._dummy_mode and not self._reuse_pd_transfer_engine
+            else None
+        )
+        self.store_service = MooncakeStoreService(
+            self.store, rebuild_store=rebuild_store
+        )
         setup_mooncake_store(
             self.store, store_config, local_hostname, engine=shared_engine
         )
@@ -2400,6 +2409,42 @@ class MooncakeStoreWorker:
                 tuple(prefix for stage in stage_prefixes for prefix in stage[g_idx])
                 for g_idx in range(len(self.token_dbs))
             )
+
+    def _rebuild_dummy_store(self) -> Any:
+        """Attach a fresh dummy client and replay this worker's registrations."""
+        from mooncake.store import MooncakeDistributedStore  # type: ignore
+
+        new_store = MooncakeDistributedStore()
+        try:
+            setup_mooncake_store(
+                new_store, self._store_config, self._store_local_hostname
+            )
+            for addr, size in self._device_regions.items():
+                if addr in self._released_regions:
+                    continue
+                ret = new_store.register_buffer(addr, size)
+                if ret != 0:
+                    raise RuntimeError(
+                        f"Mooncake register_buffer failed during dummy-client "
+                        f"rebuild for addr {addr:#x} len {size}: {ret}"
+                    )
+        except Exception:
+            try:
+                new_store.close()
+            except Exception as e:
+                logger.warning(
+                    "Error closing failed replacement MooncakeDistributedStore: %s", e
+                )
+            raise
+
+        self.store = new_store
+        if self._selective_lease is not None:
+            self._selective_lease.store = new_store
+        if self.kv_send_thread is not None:
+            self.kv_send_thread.store = new_store
+        for recv_thread in self.kv_recv_threads:
+            recv_thread.store = new_store
+        return new_store
 
     def register_kv_caches(
         self,
@@ -3054,10 +3099,17 @@ class MooncakeStoreWorker:
         the store itself mounted. Idempotent so it is safe to call from both
         the explicit shutdown path and `__del__`.
         """
-        store = getattr(self, "store", None)
-        if store is None:
-            return
+        store_service = getattr(self, "store_service", None)
+        if store_service is not None:
+            store = store_service.store
+            store_service.store = None
+        else:
+            store = getattr(self, "store", None)
         self.store = None
+        if store is None:
+            if store_service is not None:
+                store_service.close_retired()
+            return
         deadline = time.monotonic() + 5.0
         for thread in (self.kv_send_thread, *self.kv_recv_threads):
             if thread is None:
@@ -3075,6 +3127,8 @@ class MooncakeStoreWorker:
             store.close()
         except Exception as e:
             logger.warning("Error closing MooncakeDistributedStore: %s", e)
+        if store_service is not None:
+            store_service.close_retired()
 
 
 # ============================================================

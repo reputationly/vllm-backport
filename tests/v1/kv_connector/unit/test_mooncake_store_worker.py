@@ -67,6 +67,13 @@ from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.metrics import 
 from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.scheduler import (  # noqa: E501
     _partial_tail_non_mamba_puts,
 )
+from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.store_service import (  # noqa: E501
+    INVALID_BATCHES_BEFORE_REBUILD,
+    MIN_REBUILD_INTERVAL_S,
+    MOONCAKE_INVALID_PARAMS,
+    MOONCAKE_TRANSFER_FAIL,
+    MooncakeStoreService,
+)
 from vllm.model_executor.layers.mamba.mamba_utils import get_conv_state_layout
 from vllm.platforms import current_platform
 from vllm.v1.attention.backends.utils import NULL_BLOCK_ID
@@ -6836,3 +6843,293 @@ def test_aborted_request_keeps_hbm_until_native_get_returns(monkeypatch):
     )
     assert all(block.ref_cnt == 0 for block in blocks)
     assert scheduler.kv_cache_manager.block_pool.get_num_free_blocks() == free_before
+
+
+class _FakeMooncakeStore:
+    def __init__(self, name: str = "store") -> None:
+        self.name = name
+        self.put_results: list[list[int]] = []
+        self.get_results: list[list[int]] = []
+        self.put_calls: list[tuple[list[str], list[list[int]], list[list[int]]]] = []
+        self.get_calls: list[tuple[list[str], list[list[int]], list[list[int]]]] = []
+        self.register_buffer_calls: list[tuple[int, int]] = []
+        self.register_buffer_result = 0
+        self.close_count = 0
+
+    def batch_put_from_multi_buffers(self, keys, addrs, sizes, replicate_config):
+        self.put_calls.append((list(keys), list(addrs), list(sizes)))
+        if self.put_results:
+            return self.put_results.pop(0)
+        return [0] * len(keys)
+
+    def batch_get_into_multi_buffers(self, keys, addrs, sizes):
+        self.get_calls.append((list(keys), list(addrs), list(sizes)))
+        if self.get_results:
+            return self.get_results.pop(0)
+        return [0] * len(keys)
+
+    def register_buffer(self, addr: int, size: int) -> int:
+        self.register_buffer_calls.append((addr, size))
+        return self.register_buffer_result
+
+    def close(self) -> None:
+        self.close_count += 1
+
+
+def _invalid_put(service: MooncakeStoreService, count: int = 1) -> None:
+    service.put(
+        [f"k{i}" for i in range(count)],
+        [[0x1000 + i] for i in range(count)],
+        [[16] for _ in range(count)],
+        SimpleNamespace(),
+    )
+
+
+def test_store_service_rebuilds_after_three_invalid_put_batches():
+    first = _FakeMooncakeStore("first")
+    replacement = _FakeMooncakeStore("replacement")
+    first.put_results = [[MOONCAKE_INVALID_PARAMS]] * INVALID_BATCHES_BEFORE_REBUILD
+    builds = []
+
+    def rebuild():
+        builds.append(replacement)
+        return replacement
+
+    service = MooncakeStoreService(first, rebuild_store=rebuild)
+    for _ in range(INVALID_BATCHES_BEFORE_REBUILD):
+        _invalid_put(service)
+
+    assert builds == [replacement]
+    assert service.num_rebuilds == 1
+    assert service.store is replacement
+    service.put(["next"], [[0x2000]], [[16]], SimpleNamespace())
+    assert replacement.put_calls[-1][0] == ["next"]
+    assert len(first.put_calls) == INVALID_BATCHES_BEFORE_REBUILD
+
+
+def test_store_service_success_resets_invalid_batch_streak():
+    store = _FakeMooncakeStore()
+    store.put_results = [
+        [MOONCAKE_INVALID_PARAMS],
+        [MOONCAKE_INVALID_PARAMS],
+        [0],
+        [MOONCAKE_INVALID_PARAMS],
+        [MOONCAKE_INVALID_PARAMS],
+    ]
+    service = MooncakeStoreService(store, rebuild_store=lambda: _FakeMooncakeStore())
+
+    for _ in range(5):
+        _invalid_put(service)
+
+    assert service.num_rebuilds == 0
+    assert service.store is store
+
+
+def test_store_service_mixed_invalid_batch_does_not_count():
+    store = _FakeMooncakeStore()
+    store.put_results = [
+        [MOONCAKE_INVALID_PARAMS, 0],
+        [MOONCAKE_INVALID_PARAMS],
+        [MOONCAKE_INVALID_PARAMS],
+    ]
+    service = MooncakeStoreService(store, rebuild_store=lambda: _FakeMooncakeStore())
+
+    _invalid_put(service, count=2)
+    _invalid_put(service)
+    _invalid_put(service)
+
+    assert service.num_rebuilds == 0
+
+
+def test_store_service_rebuild_interval_and_retired_close(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(
+        "vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store."
+        "store_service.time.monotonic",
+        lambda: now[0],
+    )
+    first = _FakeMooncakeStore("first")
+    second = _FakeMooncakeStore("second")
+    third = _FakeMooncakeStore("third")
+    first.put_results = [[MOONCAKE_INVALID_PARAMS]] * INVALID_BATCHES_BEFORE_REBUILD
+    second.put_results = [[MOONCAKE_INVALID_PARAMS]] * (
+        2 * INVALID_BATCHES_BEFORE_REBUILD
+    )
+    replacements = iter([second, third])
+    builds = []
+
+    def rebuild():
+        store = next(replacements)
+        builds.append(store)
+        return store
+
+    service = MooncakeStoreService(first, rebuild_store=rebuild)
+    for _ in range(INVALID_BATCHES_BEFORE_REBUILD):
+        _invalid_put(service)
+    assert service.store is second
+
+    now[0] += MIN_REBUILD_INTERVAL_S - 1
+    for _ in range(INVALID_BATCHES_BEFORE_REBUILD):
+        _invalid_put(service)
+    assert builds == [second]
+    assert service.num_rebuilds == 1
+
+    now[0] += 1
+    for _ in range(INVALID_BATCHES_BEFORE_REBUILD):
+        _invalid_put(service)
+    assert builds == [second, third]
+    assert service.store is third
+    assert service.num_rebuilds == 2
+    assert first.close_count == 1
+    assert second.close_count == 0
+    service.close_retired()
+    assert second.close_count == 1
+
+
+def test_store_service_rebuild_failure_backs_off_without_escaping(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(
+        "vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store."
+        "store_service.time.monotonic",
+        lambda: now[0],
+    )
+    first = _FakeMooncakeStore("first")
+    first.put_results = [[MOONCAKE_INVALID_PARAMS]] * (
+        2 * INVALID_BATCHES_BEFORE_REBUILD
+    )
+    attempts = 0
+
+    def rebuild():
+        nonlocal attempts
+        attempts += 1
+        raise RuntimeError("connect failed")
+
+    service = MooncakeStoreService(first, rebuild_store=rebuild)
+    for _ in range(INVALID_BATCHES_BEFORE_REBUILD):
+        _invalid_put(service)
+    assert attempts == 1
+    assert service.store is first
+    assert service.num_rebuilds == 0
+
+    now[0] += MIN_REBUILD_INTERVAL_S - 1
+    for _ in range(INVALID_BATCHES_BEFORE_REBUILD):
+        _invalid_put(service)
+    assert attempts == 1
+
+
+def test_store_service_without_rebuild_never_rebuilds():
+    store = _FakeMooncakeStore()
+    store.put_results = [[MOONCAKE_INVALID_PARAMS]] * INVALID_BATCHES_BEFORE_REBUILD
+    service = MooncakeStoreService(store)
+
+    for _ in range(INVALID_BATCHES_BEFORE_REBUILD):
+        _invalid_put(service)
+
+    assert service.store is store
+    assert service.num_rebuilds == 0
+
+
+def test_store_service_get_batches_count_toward_rebuild():
+    first = _FakeMooncakeStore("first")
+    replacement = _FakeMooncakeStore("replacement")
+    first.get_results = [[MOONCAKE_INVALID_PARAMS]] * INVALID_BATCHES_BEFORE_REBUILD
+    service = MooncakeStoreService(first, rebuild_store=lambda: replacement)
+
+    for _ in range(INVALID_BATCHES_BEFORE_REBUILD):
+        service.get(["k"], [[0x1000]], [[16]])
+
+    assert service.store is replacement
+    assert service.num_rebuilds == 1
+
+
+def test_store_service_retries_transfer_failures_once_with_subset():
+    store = _FakeMooncakeStore()
+    store.put_results = [
+        [0, MOONCAKE_TRANSFER_FAIL, 0, MOONCAKE_TRANSFER_FAIL],
+        [64, MOONCAKE_TRANSFER_FAIL],
+    ]
+    service = MooncakeStoreService(store)
+    keys = ["k0", "k1", "k2", "k3"]
+    addrs = [[10], [11], [12], [13]]
+    sizes = [[100], [101], [102], [103]]
+
+    results = service.put(keys, addrs, sizes, SimpleNamespace())
+
+    assert results == [0, 64, 0, MOONCAKE_TRANSFER_FAIL]
+    assert len(store.put_calls) == 2
+    assert store.put_calls[1] == (["k1", "k3"], [[11], [13]], [[101], [103]])
+    assert service.num_put_retries == 2
+    assert service.num_put_retry_recovered == 1
+
+
+@pytest.mark.parametrize("failure_result", [MOONCAKE_INVALID_PARAMS, -1])
+def test_store_service_does_not_retry_non_transfer_failures(failure_result):
+    store = _FakeMooncakeStore()
+    store.put_results = [[failure_result, 0]]
+    service = MooncakeStoreService(store)
+
+    results = service.put(["k0", "k1"], [[10], [11]], [[100], [101]], SimpleNamespace())
+
+    assert results == [failure_result, 0]
+    assert len(store.put_calls) == 1
+    assert service.num_put_retries == 0
+
+
+def test_store_service_skips_transfer_failure_retry_with_group_ids():
+    store = _FakeMooncakeStore()
+    store.put_results = [[MOONCAKE_TRANSFER_FAIL]]
+    service = MooncakeStoreService(store)
+    replicate_config = SimpleNamespace(group_ids=["group0"])
+
+    results = service.put(["k0"], [[10]], [[100]], replicate_config)
+
+    assert results == [MOONCAKE_TRANSFER_FAIL]
+    assert len(store.put_calls) == 1
+    assert service.num_put_retries == 0
+
+
+def test_rebuild_dummy_store_replays_regions_and_updates_holders(monkeypatch):
+    created: list[_FakeMooncakeStore] = []
+
+    def store_factory():
+        store = _FakeMooncakeStore(f"replacement{len(created)}")
+        created.append(store)
+        return store
+
+    fake_store_module = types.ModuleType("mooncake.store")
+    fake_store_module.MooncakeDistributedStore = store_factory  # type: ignore[attr-defined]
+    fake_mooncake_module = types.ModuleType("mooncake")
+    fake_mooncake_module.store = fake_store_module  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "mooncake", fake_mooncake_module)
+    monkeypatch.setitem(sys.modules, "mooncake.store", fake_store_module)
+
+    setup_calls = []
+
+    def fake_setup(store, config, local_hostname):
+        setup_calls.append((store, config, local_hostname))
+
+    monkeypatch.setattr(mooncake_store_worker, "setup_mooncake_store", fake_setup)
+
+    bare = _make_bare_worker()
+    old_store = bare.store
+    config = object()
+    bare._store_config = config
+    bare._store_local_hostname = "worker-host"
+    bare._device_regions = {0x1000: 256, 0x2000: 512, 0x3000: 1024}
+    bare._released_regions = {0x2000}
+    lease = SimpleNamespace(store=old_store)
+    send_thread = SimpleNamespace(store=old_store)
+    recv_threads = [SimpleNamespace(store=old_store), SimpleNamespace(store=old_store)]
+    bare._selective_lease = lease
+    bare.kv_send_thread = send_thread
+    bare.kv_recv_threads = recv_threads
+
+    replacement = bare._rebuild_dummy_store()
+
+    assert replacement is created[0]
+    assert setup_calls == [(replacement, config, "worker-host")]
+    assert replacement.register_buffer_calls == [(0x1000, 256), (0x3000, 1024)]
+    assert bare.store is replacement
+    assert lease.store is replacement
+    assert send_thread.store is replacement
+    assert all(thread.store is replacement for thread in recv_threads)
