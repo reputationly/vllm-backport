@@ -3118,7 +3118,6 @@ class MooncakeStoreWorker:
         store_service = getattr(self, "store_service", None)
         if store_service is not None:
             store = store_service.store
-            store_service.store = None
         else:
             store = getattr(self, "store", None)
         self.store = None
@@ -3139,6 +3138,8 @@ class MooncakeStoreWorker:
                     thread.name,
                     thread.request_queue.unfinished_tasks,
                 )
+        if store_service is not None:
+            store_service.store = None
         try:
             store.close()
         except Exception as e:
