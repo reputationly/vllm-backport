@@ -1,10 +1,19 @@
-# Unified A100 (sm80) image: the rc5 base plus this commit's vllm/ Python tree.
+# Unified A100 (sm80) image: the rc5 base plus this commit's vllm/ Python tree,
+# with the base's mooncake swapped for the stock1 prerelease wheel (unpatched rebuild).
 # Valid only while csrc/cmake/requirements are unchanged since the base commit
 # (build-arm64-unified.yml guards this). unified_deleted.txt lists vllm/ files
 # deleted since the base commit; the workflow generates it.
 ARG BASE_IMAGE=arronlee/vllm-backport:arm64-sm80-base-rc5-0ba926a0
 FROM ${BASE_IMAGE}
 ARG GIT_SHA=unknown
+ARG MOONCAKE_STOCK_WHEEL_URL=https://github.com/reputationly/Mooncake/releases/download/stock1-0.3.14/mooncake_transfer_engine_cuda13-0.3.14+stock1-cp312-cp312-manylinux_2_28_aarch64.whl
+ARG MOONCAKE_STOCK_WHEEL_SHA256=4d10816a3f30767f5773e01204c5d0c75a5ce8aac91fc357f23a4d39536115ba
+ARG MOONCAKE_STOCK_WHEEL=mooncake_transfer_engine_cuda13-0.3.14+stock1-cp312-cp312-manylinux_2_28_aarch64.whl
+ADD --checksum=sha256:${MOONCAKE_STOCK_WHEEL_SHA256} ${MOONCAKE_STOCK_WHEEL_URL} /tmp/${MOONCAKE_STOCK_WHEEL}
+RUN set -eux; \
+    uv pip install --system --no-deps --force-reinstall "/tmp/${MOONCAKE_STOCK_WHEEL}"; \
+    rm -f "/tmp/${MOONCAKE_STOCK_WHEEL}"; \
+    python3 -c "import importlib.metadata as m; v = m.version('mooncake-transfer-engine-cuda13'); assert v == '0.3.14+stock1', v"
 COPY vllm/ /tmp/vllm-src/
 COPY docker/unified_deleted.txt /tmp/deleted.txt
 RUN set -eux; \
