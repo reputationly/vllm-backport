@@ -5,7 +5,7 @@
 The hosted APIs of the models we serve are not "forward every knob" services.
 They validate some parameters, silently ignore others, and only accept a
 specific set of thinking switches. Measured behaviour (see
-``docs/deployment/vendor-api-parity-design.md``) is encoded here as one
+`docs/deployment/vendor-api-parity-design.md`) is encoded here as one
 profile per model family, applied in four stages:
 
 1. request gate  -- validate/rewrite the raw JSON before pydantic parsing;
@@ -13,7 +13,7 @@ profile per model family, applied in four stages:
 3. sampling      -- temperature/top_p/top_k/penalties/n follow the hosted API;
 4. output        -- trailing-newline stripping and answer-length limits.
 
-Models without a profile (``policy_for`` returns ``None``) are untouched.
+Models without a profile (`policy_for` returns `None`) are untouched.
 """
 
 from __future__ import annotations
@@ -36,6 +36,9 @@ _DEEPSEEK_EFFORTS = frozenset(
 )
 
 _QWEN_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
+
+#: Cap with thinking off: these models answer with garbled text at higher values.
+_MAX_CHAT_TEMPERATURE = 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -196,7 +199,7 @@ def _drop(data: dict[str, Any], *keys: str) -> None:
 
 
 def _drop_stream_options_without_stream(data: dict[str, Any]) -> None:
-    """``stream_options`` on a non-streaming request is accepted and ignored."""
+    """`stream_options` on a non-streaming request is accepted and ignored."""
     if data.get("stream_options") and not data.get("stream"):
         _drop(data, "stream_options")
 
@@ -345,6 +348,7 @@ def _deepseek_sampling(inputs: SamplingInputs) -> SamplingInputs:
         else:
             updates["top_p"] = max(0.95, min(1.0, inputs.top_p))
     else:
+        updates["temperature"] = min(inputs.temperature, _MAX_CHAT_TEMPERATURE)
         updates["top_p"] = 1.0
     return replace(inputs, **updates)
 
@@ -567,7 +571,7 @@ def _qwen_sampling(inputs: SamplingInputs) -> SamplingInputs:
         if "temperature" not in inputs.specified:
             updates["temperature"] = 0.7
         else:
-            updates["temperature"] = inputs.temperature
+            updates["temperature"] = min(inputs.temperature, _MAX_CHAT_TEMPERATURE)
         if "top_p" not in inputs.specified:
             updates["top_p"] = 0.8
         if "top_p" in updates and updates["top_p"] <= 0:
@@ -629,12 +633,10 @@ def profile_gate_enabled() -> bool:
     return bool(envs.VLLM_VENDOR_SAMPLING_POLICY) and bool(envs.VLLM_VENDOR_API_PROFILE)
 
 
-def validate_deployment(
-    hf_config: Any, *, reasoning_parser: str | None
-) -> None:
+def validate_deployment(hf_config: Any, *, reasoning_parser: str | None) -> None:
     """Fail before the engine starts when this deployment cannot serve the profile.
 
-    Running these checks inside ``OpenAIServingChat`` meant they only fired after
+    Running these checks inside `OpenAIServingChat` meant they only fired after
     every worker had loaded its weights, which on a multi-node deployment looks
     like a hang rather than a configuration error.
     """
@@ -655,7 +657,7 @@ def validate_deployment(
 
 
 def policy_for(model_config: Any) -> VendorProfile | None:
-    """Profile for a model, or ``None`` when it has no vendor rules."""
+    """Profile for a model, or `None` when it has no vendor rules."""
     hf_config = getattr(model_config, "hf_config", None)
     if hf_config is None:
         return None

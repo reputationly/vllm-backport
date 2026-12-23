@@ -6,8 +6,8 @@ Each hosted API rejects, ignores or rewrites a different subset of the OpenAI
 request surface. The design doc's section 4 tables are the spec; this module
 walks them one row at a time so a regression names the row it broke.
 
-The gate runs as a wrap validator on ``ChatCompletionRequest``, so a rejected
-row surfaces as ``VLLMValidationError`` with ``parameter`` set to the field the
+The gate runs as a wrap validator on `ChatCompletionRequest`, so a rejected
+row surfaces as `VLLMValidationError` with `parameter` set to the field the
 hosted API blames.
 """
 
@@ -59,6 +59,13 @@ def _sampling(profile, **kwargs):
 # ---------------------------------------------------------------------------
 
 DEEPSEEK = pytest.mark.parametrize("profile", [sp.DEEPSEEK_V4], indirect=True)
+
+
+@DEEPSEEK
+def test_deepseek_temperature_capped_without_thinking(profile):
+    for asked, used in ((0.0, 0.0), (0.6, 0.6), (1.8, 1.0)):
+        params = _sampling(profile, temperature=asked, thinking={"type": "disabled"})
+        assert params.temperature == used
 
 
 @DEEPSEEK
@@ -143,7 +150,7 @@ def test_deepseek_logit_bias_rejected(profile):
 def test_deepseek_stop_limit_gate():
     """The gate rejects more than 16 stop strings.
 
-    ``VLLM_MAX_STOP_STRINGS`` is baked into the pydantic field at import time
+    `VLLM_MAX_STOP_STRINGS` is baked into the pydantic field at import time
     and defaults to 4, so the request-level cap can only be exercised on a
     deployment that raised it; the gate rule itself is checked directly here.
     """
@@ -279,9 +286,10 @@ def test_qwen_temperature_clamped_while_thinking(profile):
 
 
 @QWEN
-def test_qwen_temperature_honoured_without_thinking(profile):
-    params = _sampling(profile, temperature=1.8, enable_thinking=False)
-    assert params.temperature == 1.8
+def test_qwen_temperature_capped_without_thinking(profile):
+    for asked, used in ((0.2, 0.2), (1.0, 1.0), (1.8, 1.0)):
+        params = _sampling(profile, temperature=asked, enable_thinking=False)
+        assert params.temperature == used
 
 
 @QWEN
@@ -419,7 +427,7 @@ def test_qwen_thinking_priority(profile, kwargs, expected):
 
 @pytest.mark.parametrize("profile", [sp.DEEPSEEK_V4, sp.QWEN3_8], indirect=True)
 def test_stream_options_accepted_without_stream(profile):
-    """All three hosted APIs accept and ignore ``stream_options`` here."""
+    """All three hosted APIs accept and ignore `stream_options` here."""
     req = _parse(profile, stream_options={"include_usage": True})
     assert req.stream_options is None
 
@@ -473,7 +481,7 @@ def test_thinking_budget_type_validated():
 
 
 def test_deepseek_thinking_type_outranks_effort_none():
-    """``thinking.type=enabled`` + ``reasoning_effort=none`` must still think."""
+    """`thinking.type=enabled` + `reasoning_effort=none` must still think."""
     sp.set_active_profile(sp.DEEPSEEK_V4)
     try:
         req = _parse(
@@ -506,8 +514,8 @@ def test_kill_switch_derives_thinking_from_template(monkeypatch):
             }
         )
         params = req.to_sampling_params(8, DEFAULTS, sampling_policy=sp.DEEPSEEK_V4)
-        # chat mode keeps the caller's temperature instead of pinning 1.0
-        assert params.temperature == 1.8
+        # chat mode caps the caller's temperature instead of pinning 1.0
+        assert params.temperature == 1.0
     finally:
         sp.set_active_profile(None)
 
@@ -563,7 +571,9 @@ def _hf(model_type: str, architecture: str):
 def _enable_gate(monkeypatch, max_stop_strings: int) -> None:
     from vllm.entrypoints.openai.chat_completion import sampling_policy as sp
 
-    monkeypatch.setattr(sp.envs, "VLLM_MAX_STOP_STRINGS", max_stop_strings, raising=False)
+    monkeypatch.setattr(
+        sp.envs, "VLLM_MAX_STOP_STRINGS", max_stop_strings, raising=False
+    )
     monkeypatch.setattr(sp.envs, "VLLM_VENDOR_SAMPLING_POLICY", True, raising=False)
     monkeypatch.setattr(sp.envs, "VLLM_VENDOR_API_PROFILE", True, raising=False)
 
@@ -604,4 +614,6 @@ def test_qwen_deployment_requires_a_reasoning_parser(monkeypatch):
 
     _enable_gate(monkeypatch, 64)
     with pytest.raises(ValueError, match="reasoning parser"):
-        sp.validate_deployment(_hf("qwen4_exp", "Qwen4ExpForCausalLM"), reasoning_parser=None)
+        sp.validate_deployment(
+            _hf("qwen4_exp", "Qwen4ExpForCausalLM"), reasoning_parser=None
+        )
