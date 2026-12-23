@@ -68,7 +68,7 @@ def _first_boundary(
 
 
 def _find_cut(text: str, start: int, end: int) -> int:
-    """Return a pre-tokenizer-safe cut position in ``(start, len(text))``.
+    """Return a pre-tokenizer-safe cut position in `(start, len(text))`.
 
     Boundaries are dense in practice, so scan only the tail of the window first;
     the full-window scan runs only for long unbroken runs.
@@ -94,7 +94,7 @@ def _find_cut(text: str, start: int, end: int) -> int:
 
 
 def _split_segments(text: str) -> list[str]:
-    """Split ``text`` at pre-tokenizer-safe boundaries, at most 64k chars each.
+    """Split `text` at pre-tokenizer-safe boundaries, at most 64k chars each.
 
     Boundaries are a newline followed by a non-whitespace character, or the
     start of a whitespace run whose previous character is not whitespace.
@@ -127,7 +127,7 @@ def _segment_key(segment: str) -> bytes:
 class _SegmentTokenCache:
     """LRU cache of chunk token ids, bounded by total cached tokens.
 
-    Ids are stored as ``array('I')`` rather than ``list[int]``: a Python int
+    Ids are stored as `array('I')` rather than `list[int]`: a Python int
     costs ~28 bytes plus an 8-byte pointer, so the default 50M-token budget
     would pin ~2GB of RSS per API process, and every extra API process doubles
     it. Token ids are unsigned 32-bit, so the array is exact.
@@ -489,7 +489,7 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
                 self._dsv41_encode_plain(plain, region, tokenizer_kwargs)
                 for region in regions
             ]
-            ids: list[int] = []
+            ids = []
             for encoding, special_id in zip(region_ids, special_ids):
                 ids.extend(encoding)
                 ids.append(special_id)
@@ -532,7 +532,7 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
 
             cache = self._segment_cache()
             keys = [_segment_key(segment) for segment in segments]
-            encoded: list[list[int] | None] = [None] * len(segments)
+            encoded: list[Sequence[int] | None] = [None] * len(segments)
             missing: list[tuple[int, str]] = []
             for idx, (segment, key) in enumerate(zip(segments, keys)):
                 cached = cache.get(key)
@@ -589,7 +589,7 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
             keys = [_segment_key(segment) for segment in segments]
             # Keep this call's ids locally: a concurrent encode may evict a
             # segment from the LRU between the lookup and the final assembly.
-            encoded: list[list[int] | None] = [None] * len(segments)
+            encoded: list[Sequence[int] | None] = [None] * len(segments)
             missing: list[tuple[int, str]] = []
             for idx, (segment, key) in enumerate(zip(segments, keys)):
                 cached = cache.get(key)
@@ -614,7 +614,7 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
                     encoded[idx] = chunk_ids
                     cache.put(keys[idx], chunk_ids)
 
-            ids: list[int] = []
+            ids = []
             for chunk in encoded:
                 assert chunk is not None
                 ids.extend(chunk)

@@ -3,7 +3,7 @@
 """Unit tests for the segmented long-prompt encoder.
 
 The parity checks against a real checkpoint tokenizer are opt-in because CI has
-no DeepSeek-V4.1 tokenizer files; set ``VLLM_DSV41_TOKENIZER_PATH`` to a model
+no DeepSeek-V4.1 tokenizer files; set `VLLM_DSV41_TOKENIZER_PATH` to a model
 directory (or tokenizer.json) to run them.
 """
 
@@ -64,7 +64,7 @@ def test_split_segments_cuts_at_whitespace_run_starts():
 
 
 def test_split_segments_keeps_leading_space_with_next_word():
-    """``" word"`` is one pre-tokenizer unit: the space stays with the word."""
+    """`" word"` is one pre-tokenizer unit: the space stays with the word."""
     text = '", "key" ' * 20_000
     segments = _split_segments(text)
     assert "".join(segments) == text

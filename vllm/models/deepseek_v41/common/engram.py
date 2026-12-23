@@ -80,6 +80,7 @@ def _engram_local_kv() -> str:
         raise ValueError('VLLM_ENGRAM_LOCAL_KV supports only "0" (default) and "2"')
     return v
 
+
 # Per-rank token slot from which the Engram DP exchange switches from peer
 # reads to all-to-all.
 ENGRAM_A2A_MIN_SLOT = 128
