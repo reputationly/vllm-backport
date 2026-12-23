@@ -235,7 +235,9 @@ def test_ragged_logits_grouped_bitwise(rows, max_len_case):
     args = (q_values, q_scales, k_values, k_scales, weights, starts, ends, max_len)
     single = mqa_logits.mqa_logits(*args)
     grouped = mqa_logits.mqa_logits(*args, group=group)
-    assert torch.equal(grouped, single)
+    # Entries past a row's end are left unwritten.
+    scored = torch.arange(max_len, device=DEVICE) < (ends - starts)[:, None]
+    assert torch.equal(grouped[scored], single[scored])
 
 
 def _index_key_cache(blocks: int, block_size: int) -> torch.Tensor:
