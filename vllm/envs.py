@@ -232,6 +232,9 @@ if TYPE_CHECKING:
     VLLM_STARTUP_WARMUP_TOKENS: int = 0
     VLLM_MQA_PREFILL_GROUP: int = 1
     VLLM_ENGRAM_LOCAL_KV: str = "0"
+    VLLM_DSV41_SEGMENTED_ENCODE: bool = True
+    VLLM_DSV41_FRONTEND_TIMING: bool = False
+    VLLM_DSV41_ENCODE_CACHE_TOKENS: int = 50_000_000
     VLLM_USE_FUSED_MOE_GROUPED_TOPK: bool = True
     VLLM_MOE_SKIP_PADDING: bool = True
     VLLM_STEP5_SHARD_SP_SHARED_EXPERT: bool = False
@@ -1783,6 +1786,17 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # locally from replicated sibling weights instead of all-gathering the
     # TP-sharded output. Bit-identical; "0" (default) keeps the all-gather.
     "VLLM_ENGRAM_LOCAL_KV": lambda: os.getenv("VLLM_ENGRAM_LOCAL_KV", "0"),
+    # DeepSeek-V4.1 frontend: encode a long prompt in parallel chunks and cache
+    # chunk token ids across turns. Set to 0 to fall back to whole-string encode.
+    "VLLM_DSV41_SEGMENTED_ENCODE": lambda: bool(
+        int(os.getenv("VLLM_DSV41_SEGMENTED_ENCODE", "1"))
+    ),
+    "VLLM_DSV41_FRONTEND_TIMING": lambda: bool(
+        int(os.getenv("VLLM_DSV41_FRONTEND_TIMING", "0"))
+    ),
+    "VLLM_DSV41_ENCODE_CACHE_TOKENS": lambda: int(
+        os.getenv("VLLM_DSV41_ENCODE_CACHE_TOKENS", "50000000")
+    ),
     # Whether to use fused grouped_topk used for MoE expert selection.
     "VLLM_USE_FUSED_MOE_GROUPED_TOPK": lambda: bool(
         int(os.getenv("VLLM_USE_FUSED_MOE_GROUPED_TOPK", "1"))

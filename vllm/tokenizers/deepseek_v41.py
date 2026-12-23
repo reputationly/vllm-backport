@@ -3,15 +3,22 @@
 
 import copy
 import functools
+import hashlib
 import json
+import threading
+import time
 import uuid
-from collections.abc import Callable, Iterator
+from array import array
+from collections import OrderedDict
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import regex as re
 import tokenizers
 from transformers import TokenizersBackend
 
+import vllm.envs as envs
+from vllm.logger import init_logger
 from vllm.renderers.chat_utils import ChatCompletionMessageParam
 
 from .deepseek_v41_encoding import (
@@ -22,6 +29,134 @@ from .deepseek_v41_encoding import (
 )
 from .hf import HfTokenizer, get_cached_tokenizer
 from .protocol import TokenizerLike
+
+logger = init_logger(__name__)
+
+_SEGMENT_MAX_CHARS = 64 * 1024
+_MIN_SEGMENTED_CHARS = 8 * 1024
+
+# Cut right after a newline whose next character is not whitespace: the word
+# regex never spans it.
+_BOUNDARY_AFTER_NEWLINE = re.compile(r"\n(?=\S)")
+# Cut right before a run starting with a space or tab (previous character is
+# non-whitespace). The word regex attaches one leading space to the following
+# word, so the run must stay with the segment that starts at it, never with the
+# one that ends before it. Not before a newline: punctuation absorbs the
+# newlines that follow it. Added tokens contain no whitespace, so this cannot
+# split one.
+_BOUNDARY_BEFORE_WHITESPACE = re.compile(r"(?<=\S)(?=[ \t])")
+# Only the tail of a window is scanned for a boundary in the common case.
+_BOUNDARY_TAIL_CHARS = 4 * 1024
+
+
+def _last_boundary(
+    pattern: re.Pattern[str], text: str, start: int, end: int, *, after: bool
+) -> int:
+    cut = -1
+    for match in pattern.finditer(text, start, end):
+        cut = match.end() if after else match.start()
+    return cut
+
+
+def _first_boundary(
+    pattern: re.Pattern[str], text: str, start: int, end: int, *, after: bool
+) -> int:
+    match = pattern.search(text, start, end)
+    if match is None:
+        return -1
+    return match.end() if after else match.start()
+
+
+def _find_cut(text: str, start: int, end: int) -> int:
+    """Return a pre-tokenizer-safe cut position in ``(start, len(text))``.
+
+    Boundaries are dense in practice, so scan only the tail of the window first;
+    the full-window scan runs only for long unbroken runs.
+    """
+    n = len(text)
+    tail = max(start, end - _BOUNDARY_TAIL_CHARS)
+    cut = _first_boundary(_BOUNDARY_AFTER_NEWLINE, text, tail, end, after=True)
+    if cut > start:
+        return cut
+    cut = _first_boundary(_BOUNDARY_BEFORE_WHITESPACE, text, tail, end, after=False)
+    if cut > start:
+        return cut
+    cut = _last_boundary(_BOUNDARY_AFTER_NEWLINE, text, start, end, after=True)
+    if cut > start:
+        return cut
+    cut = _last_boundary(_BOUNDARY_BEFORE_WHITESPACE, text, start, end, after=False)
+    if cut > start:
+        return cut
+    cut = _first_boundary(_BOUNDARY_AFTER_NEWLINE, text, end, n, after=True)
+    if cut > start:
+        return cut
+    return _first_boundary(_BOUNDARY_BEFORE_WHITESPACE, text, end, n, after=False)
+
+
+def _split_segments(text: str) -> list[str]:
+    """Split ``text`` at pre-tokenizer-safe boundaries, at most 64k chars each.
+
+    Boundaries are a newline followed by a non-whitespace character, or the
+    start of a whitespace run whose previous character is not whitespace.
+    Neither can change how the DeepSeek V4.1 pre-tokenizer groups the text, so
+    the chunks encode to the same ids as the whole string.
+    """
+    n = len(text)
+    if n <= _SEGMENT_MAX_CHARS:
+        return [text]
+    segments: list[str] = []
+    start = 0
+    while start < n:
+        end = min(start + _SEGMENT_MAX_CHARS, n)
+        if end < n:
+            cut = _find_cut(text, start, end)
+            if cut <= start:
+                # No safe boundary anywhere in the rest: keep it whole.
+                segments.append(text[start:])
+                break
+            end = cut
+        segments.append(text[start:end])
+        start = end
+    return segments
+
+
+def _segment_key(segment: str) -> bytes:
+    return hashlib.blake2b(segment.encode("utf-8"), digest_size=16).digest()
+
+
+class _SegmentTokenCache:
+    """LRU cache of chunk token ids, bounded by total cached tokens.
+
+    Ids are stored as ``array('I')`` rather than ``list[int]``: a Python int
+    costs ~28 bytes plus an 8-byte pointer, so the default 50M-token budget
+    would pin ~2GB of RSS per API process, and every extra API process doubles
+    it. Token ids are unsigned 32-bit, so the array is exact.
+    """
+
+    def __init__(self, capacity: int) -> None:
+        self._capacity = capacity
+        self._items: OrderedDict[bytes, array[int]] = OrderedDict()
+        self._tokens = 0
+        self._lock = threading.Lock()
+
+    def get(self, key: bytes) -> array[int] | None:
+        with self._lock:
+            ids = self._items.get(key)
+            if ids is not None:
+                self._items.move_to_end(key)
+            return ids
+
+    def put(self, key: bytes, ids: Sequence[int]) -> None:
+        with self._lock:
+            if key in self._items:
+                return
+            stored = array("I", ids)
+            self._items[key] = stored
+            self._tokens += len(stored)
+            while self._tokens > self._capacity and self._items:
+                _, evicted = self._items.popitem(last=False)
+                self._tokens -= len(evicted)
+
 
 # As in deepseek-recipe, every added token in client text is plain text; images
 # come from image parts. Escaped text is wrapped in per-call sentinels.
@@ -317,7 +452,7 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
             if nonce not in prompt:
                 if not kwargs.get("tokenize", True):
                     return prompt
-                return self.encode(prompt, add_special_tokens=False, **tokenizer_kwargs)
+                return self._dsv41_encode(prompt, tokenizer_kwargs)
 
             sentinel_re = re.compile(
                 f"{_ESCAPE_OPEN}{nonce}:(.*?){_ESCAPE_CLOSE}", re.DOTALL
@@ -345,20 +480,154 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
                     pos = m.end()
                 run.append(part[pos:])
             regions.append("".join(run))
-            encodings = plain_tokenizer().encode_batch_fast(
-                regions, add_special_tokens=False
-            )
+            # Each region is encoded on its own: a long run between two
+            # special tokens still goes through the segmented, cache-backed
+            # encoder, and every chunk is encoded with the added vocabulary
+            # disabled so reserved tokens stay plain text.
+            plain = plain_tokenizer()
+            region_ids = [
+                self._dsv41_encode_plain(plain, region, tokenizer_kwargs)
+                for region in regions
+            ]
             ids: list[int] = []
-            for encoding, special_id in zip(encodings, special_ids):
-                ids.extend(encoding.ids)
+            for encoding, special_id in zip(region_ids, special_ids):
+                ids.extend(encoding)
                 ids.append(special_id)
-            ids.extend(encodings[-1].ids)
+            ids.extend(region_ids[-1])
             max_length = tokenizer_kwargs.get("max_length")
             if tokenizer_kwargs.get("truncation") and max_length is not None:
                 if getattr(self, "truncation_side", "right") == "left":
                     ids = ids[max(len(ids) - max_length, 0) :]
                 else:
                     ids = ids[:max_length]
+            return ids
+
+        def _segment_cache(self) -> "_SegmentTokenCache":
+            cache = getattr(self, "_vllm_dsv41_segment_cache", None)
+            if cache is None:
+                cache = _SegmentTokenCache(int(envs.VLLM_DSV41_ENCODE_CACHE_TOKENS))
+                self._vllm_dsv41_segment_cache = cache
+            return cache
+
+        def _dsv41_encode_plain(
+            self,
+            plain: tokenizers.Tokenizer,
+            prompt: str,
+            tokenizer_kwargs: dict[str, Any],
+        ) -> list[int]:
+            """Segmented encode of one region with the added vocabulary disabled."""
+
+            def encode_all(text: str) -> list[int]:
+                return plain.encode(text, add_special_tokens=False).ids
+
+            if (
+                not envs.VLLM_DSV41_SEGMENTED_ENCODE
+                or tokenizer_kwargs
+                or len(prompt) < _MIN_SEGMENTED_CHARS
+            ):
+                return encode_all(prompt)
+            segments = _split_segments(prompt)
+            if len(segments) <= 1:
+                return encode_all(prompt)
+
+            cache = self._segment_cache()
+            keys = [_segment_key(segment) for segment in segments]
+            encoded: list[list[int] | None] = [None] * len(segments)
+            missing: list[tuple[int, str]] = []
+            for idx, (segment, key) in enumerate(zip(segments, keys)):
+                cached = cache.get(key)
+                if cached is not None:
+                    encoded[idx] = cached
+                else:
+                    missing.append((idx, segment))
+            if missing:
+                new_ids = plain.encode_batch_fast(
+                    [segment for _, segment in missing], add_special_tokens=False
+                )
+                for (idx, _), encoding in zip(missing, new_ids):
+                    encoded[idx] = encoding.ids
+                    cache.put(keys[idx], encoding.ids)
+            return [token for chunk in encoded for token in (chunk or [])]
+
+        def _dsv41_encode(
+            self, prompt: str, tokenizer_kwargs: dict[str, Any]
+        ) -> list[int]:
+            """Encode a long prompt in parallel chunks, reusing cached chunks.
+
+            Long agent prompts repeat their prefix every turn; encoding each chunk
+            once and caching it by content makes the first turn pay for the whole
+            prompt while later turns only encode the new tail.
+            """
+            timing = envs.VLLM_DSV41_FRONTEND_TIMING
+            started = time.monotonic() if timing else 0.0
+
+            def _log_whole_string() -> None:
+                logger.info(
+                    "dsv41 whole-string encode: chars=%d segments=1 "
+                    "cache_miss=0 took_ms=%.1f",
+                    len(prompt),
+                    (time.monotonic() - started) * 1000.0,
+                )
+
+            if (
+                not envs.VLLM_DSV41_SEGMENTED_ENCODE
+                or tokenizer_kwargs
+                or len(prompt) < _MIN_SEGMENTED_CHARS
+            ):
+                ids = self.encode(prompt, add_special_tokens=False, **tokenizer_kwargs)
+                if timing:
+                    _log_whole_string()
+                return ids
+            segments = _split_segments(prompt)
+            if len(segments) <= 1:
+                ids = self.encode(prompt, add_special_tokens=False, **tokenizer_kwargs)
+                if timing:
+                    _log_whole_string()
+                return ids
+
+            cache = self._segment_cache()
+            keys = [_segment_key(segment) for segment in segments]
+            # Keep this call's ids locally: a concurrent encode may evict a
+            # segment from the LRU between the lookup and the final assembly.
+            encoded: list[list[int] | None] = [None] * len(segments)
+            missing: list[tuple[int, str]] = []
+            for idx, (segment, key) in enumerate(zip(segments, keys)):
+                cached = cache.get(key)
+                if cached is not None:
+                    encoded[idx] = cached
+                else:
+                    missing.append((idx, segment))
+            if missing:
+                backend = getattr(self, "backend_tokenizer", None)
+                if backend is not None and hasattr(backend, "encode_batch"):
+                    encodings = backend.encode_batch(
+                        [segment for _, segment in missing],
+                        add_special_tokens=False,
+                    )
+                    encoded_missing = [list(encoding.ids) for encoding in encodings]
+                else:
+                    encoded_missing = [
+                        list(self.encode(segment, add_special_tokens=False))
+                        for _, segment in missing
+                    ]
+                for (idx, _), chunk_ids in zip(missing, encoded_missing):
+                    encoded[idx] = chunk_ids
+                    cache.put(keys[idx], chunk_ids)
+
+            ids: list[int] = []
+            for chunk in encoded:
+                assert chunk is not None
+                ids.extend(chunk)
+            if timing:
+                logger.info(
+                    "dsv41 segmented encode: chars=%d segments=%d longest=%d "
+                    "cache_miss=%d took_ms=%.1f",
+                    len(prompt),
+                    len(segments),
+                    max(len(segment) for segment in segments),
+                    len(missing),
+                    (time.monotonic() - started) * 1000.0,
+                )
             return ids
 
         def num_special_tokens_to_add(self) -> int:
