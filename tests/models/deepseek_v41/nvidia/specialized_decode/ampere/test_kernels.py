@@ -202,6 +202,42 @@ def test_ragged_logits(heads):
     _assert_rows_close(got, want, ends - starts, 1e-4)
 
 
+@pytest.mark.parametrize("rows", [13, 37, 60, 61])
+@pytest.mark.parametrize("max_len_case", [200, 511, 512, 513, 1080])
+def test_ragged_logits_grouped_bitwise(rows, max_len_case):
+    """group=6 prefill logits are bitwise the group=1 logits, over row counts
+    that are not multiples of the group (the trailing rows keep the per-row
+    launch) and key counts around the 512-key CTA tile span."""
+    from vllm.models.deepseek_v41.nvidia.specialized_decode.ampere import mqa_logits
+
+    torch.manual_seed(0)
+    heads, keys, group = 32, 1200, 6
+    q_values, q_scales = reference.mxfp4_quantize(
+        torch.randn(rows, heads, 128, device=DEVICE)
+    )
+    k_values, k_scales = reference.mxfp4_quantize(torch.randn(keys, 128, device=DEVICE))
+    weights = torch.randn(rows, heads, device=DEVICE)
+    # The rows of a group are consecutive tokens of one request: equal starts,
+    # varying ends (a later token scores at least as many keys).
+    starts = torch.zeros(rows, device=DEVICE, dtype=torch.int32)
+    ends = torch.zeros(rows, device=DEVICE, dtype=torch.int32)
+    for first in range(0, rows, group):
+        start = int(torch.randint(0, 300, (1,)))
+        start = min(start, keys - max_len_case - 1)
+        start = max(start, 0)
+        ends_in_group = torch.sort(
+            torch.randint(start + 1, start + max_len_case + 1, (group,))
+        ).values.clamp(max=keys)
+        for r in range(first, min(first + group, rows)):
+            starts[r] = start
+            ends[r] = ends_in_group[r - first]
+    max_len = int((ends - starts).max())
+    args = (q_values, q_scales, k_values, k_scales, weights, starts, ends, max_len)
+    single = mqa_logits.mqa_logits(*args)
+    grouped = mqa_logits.mqa_logits(*args, group=group)
+    assert torch.equal(grouped, single)
+
+
 def _index_key_cache(blocks: int, block_size: int) -> torch.Tensor:
     """A paged index key cache of random MXFP4 keys."""
     cache = _paged(blocks, block_size, 68, 32)
