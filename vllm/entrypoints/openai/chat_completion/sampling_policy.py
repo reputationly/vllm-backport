@@ -29,7 +29,11 @@ from vllm.logger import init_logger
 
 logger = init_logger(__name__)
 
-ThinkingStyle = Literal["qwen"]
+ThinkingStyle = Literal["deepseek", "qwen"]
+
+_DEEPSEEK_EFFORTS = frozenset(
+    {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
+)
 
 _QWEN_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
 
@@ -203,6 +207,156 @@ def _allowed_escape_hatches() -> frozenset[str]:
         for item in envs.VLLM_VENDOR_API_PROFILE_ALLOW.split(",")
         if item.strip()
     )
+
+
+# ---------------------------------------------------------------------------
+# DeepSeek V4.1
+# ---------------------------------------------------------------------------
+
+
+def _deepseek_gate(data: dict[str, Any]) -> dict[str, Any]:
+    data = dict(data)
+    _drop_stream_options_without_stream(data)
+    _require_range(data, "temperature", 0.0, 2.0)
+    _require_range(
+        data,
+        "top_p",
+        0.0,
+        1.0,
+        low_open=True,
+        message="top_p must be in (0, 1]",
+    )
+    for key in ("presence_penalty", "frequency_penalty"):
+        _require_range(data, key, -2.0, 2.0)
+    for key in ("max_tokens", "max_completion_tokens"):
+        value = data.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value < 1:
+            _reject(f"`{key}` must be at least 1", key, value)
+
+    top_logprobs = data.get("top_logprobs")
+    if (
+        isinstance(top_logprobs, int)
+        and not isinstance(top_logprobs, bool)
+        and (top_logprobs < 0 or top_logprobs > 20)
+    ):
+        _reject("top_logprobs must be in [0, 20]", "top_logprobs", top_logprobs)
+    if not data.get("logprobs"):
+        # The hosted API accepts ``top_logprobs`` on its own and ignores it.
+        _drop(data, "top_logprobs")
+
+    if data.get("logit_bias"):
+        _reject(
+            "Reasoning model does not support n > 1, logit_bias",
+            "logit_bias",
+        )
+
+    stop = _stop_list(data)
+    if len(stop) > 16:
+        _reject("stop must contain at most 16 strings", "stop", len(stop))
+
+    thinking_type = _thinking_type(data)
+    if thinking_type is not None and thinking_type not in {"enabled", "disabled"}:
+        _reject(
+            "The parameter `type` specified in the request are not valid: "
+            "invalid value",
+            "thinking.type",
+            thinking_type,
+        )
+
+    effort = data.get("reasoning_effort")
+    if isinstance(effort, str) and effort not in _DEEPSEEK_EFFORTS:
+        _reject(
+            f"`reasoning_effort` must be one of {sorted(_DEEPSEEK_EFFORTS)}",
+            "reasoning_effort",
+            effort,
+        )
+    if effort == "ultra":
+        data["reasoning_effort"] = "max"
+
+    _require_json_hint(
+        data,
+        "Prompt must contain the word 'json' in some form to use "
+        "'response_format' of type 'json_object'",
+    )
+
+    # The hosted API always answers with a single choice.
+    n = data.get("n")
+    if isinstance(n, int) and not isinstance(n, bool) and n != 1:
+        logger.info(
+            "vendor-profile[deepseek]: coercing n=%s to 1 (hosted API returns "
+            "a single choice)",
+            n,
+        )
+        data["n"] = 1
+
+    if data.get("tool_choice") == "none" and data.get("tools"):
+        _drop(data, "tools", "tool_choice")
+
+    allowed = _allowed_escape_hatches()
+    for key in (
+        "chat_template_kwargs",
+        "enable_thinking",
+        "top_k",
+        "min_p",
+        "repetition_penalty",
+        "seed",
+        "functions",
+        "function_call",
+    ):
+        if key not in allowed:
+            _drop(data, key)
+    return data
+
+
+def _deepseek_state(data: Mapping[str, Any]) -> VendorState:
+    thinking_type = _thinking_type(data)
+    effort = data.get("reasoning_effort")
+    if thinking_type is not None:
+        thinking = thinking_type != "disabled"
+        # ``thinking.type`` outranks ``reasoning_effort``; forwarding "none"
+        # would make the renderer drop thinking mode while the sampler still
+        # applies thinking-mode semantics.
+        if thinking and effort == "none":
+            effort = None
+    elif effort == "none":
+        thinking = False
+    else:
+        thinking = True
+    return VendorState(thinking=thinking, effort=effort if thinking else None)
+
+
+def _deepseek_sampling(inputs: SamplingInputs) -> SamplingInputs:
+    updates: dict[str, Any] = {
+        # The hosted API accepts but never applies these.
+        "top_k": -1,
+        "min_p": 0.0,
+        "repetition_penalty": 1.0,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0,
+        "seed": None,
+        "n": 1,
+    }
+    if inputs.thinking:
+        updates["temperature"] = 1.0
+        # Default 1.0 regardless of the model's generation_config (design 4.1),
+        # floored to 0.95 when the caller asks for less.
+        if "top_p" not in inputs.specified:
+            updates["top_p"] = 1.0
+        else:
+            updates["top_p"] = max(0.95, min(1.0, inputs.top_p))
+    else:
+        updates["top_p"] = 1.0
+    return replace(inputs, **updates)
+
+
+DEEPSEEK_V4 = VendorProfile(
+    name="deepseek-v4",
+    thinking_style="deepseek",
+    gate=_deepseek_gate,
+    sampling=_deepseek_sampling,
+    state=_deepseek_state,
+    min_stop_strings=16,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -444,6 +598,10 @@ QWEN3_8 = VendorProfile(
 # (model_type) -> profile. model_type is checked first because it is present
 # on every config; architectures add the text-only aliases.
 _POLICIES: dict[str, VendorProfile] = {
+    "deepseek_v4": DEEPSEEK_V4,
+    "deepseek_v41": DEEPSEEK_V4,
+    "deepseek_v4_text": DEEPSEEK_V4,
+    "deepseek_v41_text": DEEPSEEK_V4,
     "qwen4_exp": QWEN3_8,
     "qwen4_exp_text": QWEN3_8,
     "qwen4_moe": QWEN3_8,
@@ -451,6 +609,8 @@ _POLICIES: dict[str, VendorProfile] = {
 }
 
 _ARCHITECTURE_POLICIES: dict[str, VendorProfile] = {
+    "DeepseekV4ForCausalLM": DEEPSEEK_V4,
+    "DeepseekV41ForCausalLM": DEEPSEEK_V4,
     "Qwen4ExpForCausalLM": QWEN3_8,
     "Qwen4ExpForConditionalGeneration": QWEN3_8,
     "Qwen4MoeForConditionalGeneration": QWEN3_8,
@@ -510,9 +670,19 @@ def policy_for(model_config: Any) -> VendorProfile | None:
 
 
 def thinking_enabled(
-    template_kwargs: dict[str, Any], style: ThinkingStyle = "qwen"
+    template_kwargs: dict[str, Any], style: ThinkingStyle = "deepseek"
 ) -> bool:
     """Fallback thinking detection when the request gate is disabled."""
-    if "enable_thinking" in template_kwargs:
-        return bool(template_kwargs["enable_thinking"])
-    return template_kwargs.get("reasoning_effort") != "none"
+    if style == "qwen":
+        if "enable_thinking" in template_kwargs:
+            return bool(template_kwargs["enable_thinking"])
+        return template_kwargs.get("reasoning_effort") != "none"
+    if "thinking" in template_kwargs or "enable_thinking" in template_kwargs:
+        enabled = bool(template_kwargs.get("thinking")) or bool(
+            template_kwargs.get("enable_thinking")
+        )
+    else:
+        enabled = True
+    if template_kwargs.get("reasoning_effort") == "none":
+        enabled = False
+    return enabled

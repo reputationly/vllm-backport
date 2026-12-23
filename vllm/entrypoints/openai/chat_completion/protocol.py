@@ -777,8 +777,15 @@ class ChatCompletionRequest(OpenAIBaseModel):
             # chat_template_kwargs never reach the template.
             state = self._vendor_state
             extra_kwargs.pop("reasoning_effort", None)
-            extra_kwargs["enable_thinking"] = state.thinking
-            if state.effort is not None:
+            if profile.thinking_style == "deepseek":
+                extra_kwargs["thinking"] = state.thinking
+                if state.effort is not None:
+                    extra_kwargs["reasoning_effort"] = state.effort
+            elif profile.thinking_style == "qwen":
+                extra_kwargs["enable_thinking"] = state.thinking
+                if state.effort is not None:
+                    extra_kwargs["reasoning_effort"] = state.effort
+            elif state.effort is not None:
                 extra_kwargs["reasoning_effort"] = state.effort
             return merge_kwargs(None, extra_kwargs)
 
