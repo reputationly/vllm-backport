@@ -171,3 +171,51 @@ def test_segmented_encode_matches_whole_string(case):
     assert tokenizer._dsv41_encode(text, {}) == reference
     # Second call is served from the chunk cache and must still be identical.
     assert tokenizer._dsv41_encode(text, {}) == reference
+
+
+@pytest.mark.skipif(
+    not TOKENIZER_PATH, reason="set VLLM_DSV41_TOKENIZER_PATH to run parity"
+)
+def test_segment_cache_does_not_leak_across_vocab_modes():
+    """The whole-string encoder (added vocabulary active) and the per-region
+    encoder (added vocabulary disabled) share one segment cache; the same chunk
+    text encodes differently in each, so neither may resolve to the other's
+    cached ids."""
+    import tokenizers as tkz
+
+    from vllm.tokenizers.deepseek_v41 import DeepseekV41Tokenizer
+
+    tokenizer = DeepseekV41Tokenizer.from_pretrained(TOKENIZER_PATH)
+    special = next(iter(tokenizer.get_added_vocab()))
+    filler = "the quick brown fox jumps over the lazy dog\n" * 2_000
+    text = f"user text embeds a literal {special} here\n" + filler
+    assert len(text) > _SEGMENT_MAX_CHARS
+
+    backend = getattr(tokenizer, "_tokenizer", None)
+    assert backend is not None
+    spec = json.loads(backend.to_str())
+    spec["added_tokens"] = []
+    spec["truncation"] = None
+    spec["padding"] = None
+    plain = tkz.Tokenizer.from_str(json.dumps(spec))
+
+    def uncached_references():
+        tokenizer._vllm_dsv41_segment_cache = _SegmentTokenCache(capacity=0)
+        full_ref = tokenizer._dsv41_encode(text, {})
+        plain_ref = tokenizer._dsv41_encode_plain(plain, text, {})
+        del tokenizer._vllm_dsv41_segment_cache
+        return full_ref, plain_ref
+
+    full_ref, plain_ref = uncached_references()
+    assert full_ref != plain_ref, "the modes must diverge on this text"
+
+    for order in ("full_first", "plain_first"):
+        instance = DeepseekV41Tokenizer.from_pretrained(TOKENIZER_PATH)
+        results = {}
+        for mode in ("full", "plain") if order == "full_first" else ("plain", "full"):
+            if mode == "full":
+                results["full"] = instance._dsv41_encode(text, {})
+            else:
+                results["plain"] = instance._dsv41_encode_plain(plain, text, {})
+        assert results["full"] == full_ref, order
+        assert results["plain"] == plain_ref, order

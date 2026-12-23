@@ -120,8 +120,11 @@ def _split_segments(text: str) -> list[str]:
     return segments
 
 
-def _segment_key(segment: str) -> bytes:
-    return hashlib.blake2b(segment.encode("utf-8"), digest_size=16).digest()
+def _segment_key(segment: str, plain: bool = False) -> bytes:
+    # The added-vocab-disabled regions and the whole-string encoder share one
+    # cache; the same text encodes differently in each, so key by mode too.
+    mode = b"\x01" if plain else b"\x00"
+    return hashlib.blake2b(mode + segment.encode("utf-8"), digest_size=16).digest()
 
 
 class _SegmentTokenCache:
@@ -531,7 +534,7 @@ def get_deepseek_v41_tokenizer(tokenizer: HfTokenizer) -> HfTokenizer:
                 return encode_all(prompt)
 
             cache = self._segment_cache()
-            keys = [_segment_key(segment) for segment in segments]
+            keys = [_segment_key(segment, plain=True) for segment in segments]
             encoded: list[Sequence[int] | None] = [None] * len(segments)
             missing: list[tuple[int, str]] = []
             for idx, (segment, key) in enumerate(zip(segments, keys)):
