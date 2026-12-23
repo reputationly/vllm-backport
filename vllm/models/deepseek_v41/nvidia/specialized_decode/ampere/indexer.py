@@ -100,6 +100,13 @@ ROW_SHARD_MIN_REQUESTS = 2
 _ampere_all_gather: "AmpereAllGather | None" = None
 
 
+# Optional prefill-logits row grouping. Each grouped row still accumulates its
+# scores in the same order, so group=1 and group=N are bit-identical; grouping
+# only saves repeated key decode work. The default is exactly the stock launch.
+def _vllm_mqa_prefill_group() -> int:
+    return envs.VLLM_MQA_PREFILL_GROUP
+
+
 def init_ampere_all_gather(vllm_config: VllmConfig) -> None:
     """Build the Lamport all-gather of the row-sharded decode top-k.
     Collective over the TP group; the model calls it where it builds the SM80
@@ -240,7 +247,15 @@ def _prefill_topk(
         if chunk.local_total_seq_lens == 0 or row_end == row_start:
             topk.fill_(-1)
             continue
-        step = dense_logits_rows(chunk.max_seqlen_k)
+        step = min(dense_logits_rows(chunk.max_seqlen_k), logits_kernels.MAX_ROWS)
+        # Group rows only within a single-request chunk: those rows share the
+        # same key start, as the grouped kernel requires.
+        group_kwargs = {}
+        want_group = _vllm_mqa_prefill_group()
+        if want_group > 1 and chunk.num_reqs == 1:
+            group = min(want_group, logits_kernels.THREADS // q_values.shape[1])
+            if group > 1:
+                group_kwargs = {"group": group}
         for sub in range(0, row_end - row_start, step):
             rows = slice(sub, min(sub + step, row_end - row_start))
             tokens = slice(row_start + rows.start, row_start + rows.stop)
@@ -254,6 +269,7 @@ def _prefill_topk(
                 row_ks[rows],
                 row_ke[rows],
                 chunk.max_seqlen_k,
+                **group_kwargs,
             )
             row_ends = row_ke[rows] - row_ks[rows]
             _select(

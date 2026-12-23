@@ -230,6 +230,7 @@ if TYPE_CHECKING:
         "relax",
     ] = "relax"
     VLLM_STARTUP_WARMUP_TOKENS: int = 0
+    VLLM_MQA_PREFILL_GROUP: int = 1
     VLLM_USE_FUSED_MOE_GROUPED_TOPK: bool = True
     VLLM_MOE_SKIP_PADDING: bool = True
     VLLM_STEP5_SHARD_SP_SHARED_EXPERT: bool = False
@@ -1770,6 +1771,12 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # GLM-5.3 and DeepSeek-V4 pay on A100 (15-30s at 128K). 0 disables.
     "VLLM_STARTUP_WARMUP_TOKENS": lambda: int(
         os.getenv("VLLM_STARTUP_WARMUP_TOKENS", "0")
+    ),
+    # DeepSeek-V4.1 SM80 indexer prefill: group this many consecutive rows of
+    # a single-request chunk into one MQA-logits CTA, decoding their shared
+    # keys once. Bit-identical to the default ungrouped launch.
+    "VLLM_MQA_PREFILL_GROUP": lambda: max(
+        1, int(os.getenv("VLLM_MQA_PREFILL_GROUP", "1") or "1")
     ),
     # Whether to use fused grouped_topk used for MoE expert selection.
     "VLLM_USE_FUSED_MOE_GROUPED_TOPK": lambda: bool(
