@@ -32,6 +32,7 @@ import numpy as np
 import torch
 from torch import nn
 
+import vllm.envs as envs
 from vllm.compilation.breakable_cudagraph import eager_break_during_capture
 from vllm.config import VllmConfig, get_current_vllm_config
 from vllm.distributed import (
@@ -66,6 +67,18 @@ from vllm.utils.platform_utils import is_uva_available
 from vllm.utils.torch_utils import get_accelerator_view_from_cpu_tensor
 
 logger = init_logger(__name__)
+
+
+# Optional all-local Engram WKV projection. Mode 2 keeps every TP shard's
+# projection weights on every rank and applies each shard with its original
+# shape, then concatenates the shards in rank order. It is bit-identical to
+# all-gathering the TP-sharded projection output; mode 1 is intentionally not
+# implemented because it is not bit-identical.
+def _engram_local_kv() -> str:
+    v = envs.VLLM_ENGRAM_LOCAL_KV
+    if v not in ("0", "2"):
+        raise ValueError('VLLM_ENGRAM_LOCAL_KV supports only "0" (default) and "2"')
+    return v
 
 # Per-rank token slot from which the Engram DP exchange switches from peer
 # reads to all-to-all.
@@ -1748,6 +1761,12 @@ class Engram(nn.Module):
         self.wkv = self._create_wkv(
             n_hash_cols * layout.head_dim, quant_config, f"{prefix}.wkv"
         )
+        self.wkv_value = nn.ModuleList()
+        self._local_wkv_shards: list[int] | None = None
+        if _engram_local_kv() == "2":
+            self._init_local_wkv(
+                n_hash_cols * layout.head_dim, quant_config, f"{prefix}.wkv"
+            )
         self.q_weight = nn.Parameter(
             torch.empty(self.hc_mult, self.dim, dtype=torch.bfloat16),
             requires_grad=False,
@@ -1774,6 +1793,44 @@ class Engram(nn.Module):
             return_bias=False,
             prefix=prefix,
             disable_tp=self.use_sequence_parallel,
+        )
+
+    def _init_local_wkv(
+        self, input_size: int, quant_config: QuantizationConfig | None, prefix: str
+    ) -> None:
+        """Create the sibling TP shards of `wkv` for all-local mode."""
+        tp_size, rank = self.wkv.tp_size, self.wkv.tp_rank
+        if self.use_sequence_parallel or tp_size <= 1:
+            logger.warning(
+                "VLLM_ENGRAM_LOCAL_KV=2 is incompatible with this parallel "
+                "configuration; using the regular TP all-gather"
+            )
+            return
+        output_size = self.dim * (self.hc_mult + 1)
+        self._local_wkv_shards = []
+        for shard in range(tp_size):
+            index = -1
+            if shard != rank:
+                index = len(self.wkv_value)
+                self.wkv_value.append(
+                    ColumnParallelLinear(
+                        input_size,
+                        output_size,
+                        bias=False,
+                        gather_output=False,
+                        quant_config=quant_config,
+                        return_bias=False,
+                        prefix=prefix,
+                        tp_rank=shard,
+                        tp_size=tp_size,
+                    )
+                )
+            self._local_wkv_shards.append(index)
+        logger.info(
+            "VLLM_ENGRAM_LOCAL_KV=2: TP rank %d computes every Engram WKV "
+            "shard locally (%d sibling shards).",
+            rank,
+            len(self.wkv_value),
         )
 
     def _create_embedding(
@@ -1899,6 +1956,8 @@ class Engram(nn.Module):
         """hidden_states: [T, hc_mult, dim]; hash_ids: [T, n_hash_cols] (all
         tokens, pre sequence-parallel shard); token_mask: [T], False shuts
         the gate so those positions pass through untouched."""
+        if self._local_wkv_shards is not None and self._batch is None:
+            return self._forward_all_local_wkv(hidden_states, hash_ids, token_mask)
         if self._batch is not None:
             kv = self.wkv(self._batch.wkv_input(self, hash_ids.shape[0]))
         else:
@@ -1917,6 +1976,27 @@ class Engram(nn.Module):
             if token_mask is not None:
                 token_mask = token_mask[start : start + num_kv_tokens]
 
+        return self._post_wkv(hidden_states, kv, token_mask, num_kv_tokens)
+
+    def _forward_all_local_wkv(
+        self,
+        hidden_states: torch.Tensor,
+        hash_ids: torch.Tensor,
+        token_mask: torch.Tensor | None,
+    ) -> torch.Tensor:
+        """Compute every WKV shard locally and run the unchanged post kernel."""
+        x = self.embed(hash_ids).flatten(-2)
+        kv_local = self.wkv.quant_method.apply(self.wkv, x, bias=None)
+        assert self._local_wkv_shards is not None
+        kv = torch.cat(
+            [
+                kv_local if index < 0 else self.wkv_value[index](x)
+                for index in self._local_wkv_shards
+            ],
+            dim=1,
+        )
+        num_kv_tokens = hash_ids.shape[0]
+        assert token_mask is None or token_mask.shape == (num_kv_tokens,)
         return self._post_wkv(hidden_states, kv, token_mask, num_kv_tokens)
 
     def _post_wkv(

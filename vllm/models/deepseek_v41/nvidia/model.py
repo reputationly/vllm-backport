@@ -1766,6 +1766,22 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                     )
                     weight_loader(param, loaded_weight)
                     loaded_params.add(name)
+                    # In all-local Engram WKV mode, the sibling shards load
+                    # the same checkpoint weight through their own TP loaders.
+                    if ".engram.wkv." in name:
+                        twin_index = 0
+                        while True:
+                            twin_name = name.replace(
+                                ".engram.wkv.", f".engram.wkv_value.{twin_index}."
+                            )
+                            twin_param = params_dict.get(twin_name)
+                            if twin_param is None:
+                                break
+                            getattr(twin_param, "weight_loader", default_weight_loader)(
+                                twin_param, loaded_weight
+                            )
+                            loaded_params.add(twin_name)
+                            twin_index += 1
                     continue
 
         return loaded_params

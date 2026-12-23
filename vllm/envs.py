@@ -231,6 +231,7 @@ if TYPE_CHECKING:
     ] = "relax"
     VLLM_STARTUP_WARMUP_TOKENS: int = 0
     VLLM_MQA_PREFILL_GROUP: int = 1
+    VLLM_ENGRAM_LOCAL_KV: str = "0"
     VLLM_USE_FUSED_MOE_GROUPED_TOPK: bool = True
     VLLM_MOE_SKIP_PADDING: bool = True
     VLLM_STEP5_SHARD_SP_SHARED_EXPERT: bool = False
@@ -1778,6 +1779,10 @@ environment_variables: dict[str, Callable[[], Any]] = {
     "VLLM_MQA_PREFILL_GROUP": lambda: max(
         1, int(os.getenv("VLLM_MQA_PREFILL_GROUP", "1") or "1")
     ),
+    # DeepSeek-V4.1 Engram WKV: "2" computes every TP shard's projection
+    # locally from replicated sibling weights instead of all-gathering the
+    # TP-sharded output. Bit-identical; "0" (default) keeps the all-gather.
+    "VLLM_ENGRAM_LOCAL_KV": lambda: os.getenv("VLLM_ENGRAM_LOCAL_KV", "0"),
     # Whether to use fused grouped_topk used for MoE expert selection.
     "VLLM_USE_FUSED_MOE_GROUPED_TOPK": lambda: bool(
         int(os.getenv("VLLM_USE_FUSED_MOE_GROUPED_TOPK", "1"))
