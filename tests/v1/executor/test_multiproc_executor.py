@@ -174,3 +174,34 @@ def test_execute_worker_rpc_feeds_watchdog():
         worker_proc._execute_worker_rpc(("ok", (), {}, None))
 
     assert calls == ["feed", "rpc", "feed"]
+
+
+def test_worker_failure_response_describes_bare_assert():
+    """A bare assert carries no message: the transported failure must still
+    name the exception type and traceback, not collapse to ''."""
+
+    def fail():
+        assert 1 == 2
+
+    worker_proc: Any = WorkerProc.__new__(WorkerProc)
+    worker_proc.rank = 0
+    worker_proc.use_async_scheduling = False
+    worker_proc.worker = SimpleNamespace(fail=fail)
+
+    class _Capture:
+        def __init__(self) -> None:
+            self.items: list[Any] = []
+
+        def enqueue(self, item: Any) -> None:
+            self.items.append(item)
+
+    mq = _Capture()
+    worker_proc.worker_response_mq = mq
+    worker_proc._execute_worker_rpc(("fail", (), {}, None))
+
+    assert len(mq.items) == 1
+    status, message = mq.items[0]
+    assert status == WorkerProc.ResponseStatus.FAILURE
+    assert "AssertionError" in message
+    assert "Traceback" in message
+    assert "assert 1 == 2" in message
