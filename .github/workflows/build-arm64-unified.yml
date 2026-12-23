@@ -1,0 +1,227 @@
+name: Build ARM64 sm80 unified image (ACR + Docker Hub)
+
+# vllm-backport ARM64/A100 v0.35.0-overlay pipeline — dual push to Aliyun ACR
+# (Shanghai) + Docker Hub, modelled on the unified pipeline of
+# fix/mooncake-shmfix. Unlike that pipeline there is no self-built base here:
+# the upstream vllm/vllm-openai:v0.35.0 image is the base, and
+# docker/Dockerfile.aarch64_v035 overlays this commit's vllm/ Python tree and
+# swaps in the patched mooncake wheel. The guard below protects the overlay
+# assumption that the base's compiled artifacts match this tree.
+#
+# Secrets (same names as the other pipelines):
+#   ACR_USERNAME / ACR_PASSWORD
+#   DOCKERHUB_USERNAME / DOCKERHUB_TOKEN
+#
+# Run: gh workflow run build-arm64-unified.yml --ref port/v0.35.0-a100
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_image:
+        description: 'base image (pinned by digest; the digest is the multi-arch index digest, verified byte-identical to the daocloud-mirrored copy)'
+        default: 'docker.io/vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56'
+        required: true
+      base_commit:
+        description: 'upstream commit the base image was built from (label ai.vllm.build.commit); guard diffs native build inputs against it'
+        default: 'e16080dbffc222034c85eb8cc0bcce00a2ef0463'
+        required: true
+
+env:
+  ACR_REGISTRY: crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com
+  ACR_REPO: crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com/reputationly/vllm-backport
+  DOCKERHUB_REPO: arronlee/vllm-backport
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: write   # create the GitHub Release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the guard diffs against base_commit and the v0.35.0 tag
+
+      # The overlay ships this tree's Python on the base's compiled artifacts.
+      # If csrc/cmake/rust/dependency inputs diverge from the upstream commit
+      # the base was built from, the image would mix new Python with stale .so.
+      # base_commit is not in this repo's history (it is an upstream commit),
+      # so fetch it from the upstream repo first.
+      - name: Guard — native build inputs unchanged since base
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.inputs.base_commit }}"
+          if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            git fetch --depth 1 https://github.com/vllm-project/vllm.git "${BASE}"
+          fi
+          git cat-file -e "${BASE}^{commit}"
+          CHANGED="$(git diff --name-only "${BASE}" HEAD -- \
+            csrc CMakeLists.txt cmake rust setup.py pyproject.toml requirements docker/Dockerfile \
+            | grep -v '^requirements/test' || true)"
+          FAIL=0
+          for f in ${CHANGED}; do
+            # e16080dbff is upstream's post-tag "[Release][Temp] Rebuild v0.35.0
+            # CUDA 13.2 Docker images only" commit: relative to the v0.35.0 tag
+            # it changes docker/Dockerfile and nothing else. That delta is the
+            # recipe the base image itself was built with — already baked into
+            # the base — while this tree carries the tag's version. Tolerate
+            # exactly that upstream noise: any guard-path file that diverges
+            # from the base only because it is byte-identical to the v0.35.0
+            # tag (i.e. untouched by this branch). Any edit of our own to any
+            # guard path, docker/Dockerfile included, still fails the job.
+            # 4cc0dd4cb9 is the v0.35.0 tag commit, an ancestor of this branch
+            # (present without needing the tag ref to be fetched).
+            TAG_BLOB="$(git rev-parse 4cc0dd4cb95e7cbe783e2532778520cfda95b914:"${f}" 2>/dev/null || echo missing)"
+            HEAD_BLOB="$(git rev-parse HEAD:"${f}" 2>/dev/null || echo missing)"
+            if [ "${f}" = "docker/Dockerfile" ] && [ "${TAG_BLOB}" != "missing" ] && [ "${TAG_BLOB}" = "${HEAD_BLOB}" ]; then
+              echo "note: ${f} differs from base only by upstream's own v0.35.0->e16080dbff rebuild noise; this tree is unchanged vs the v0.35.0 tag."
+            else
+              echo "::error::${f} diverges from base commit ${BASE}"
+              FAIL=1
+            fi
+          done
+          if [ "${FAIL}" != "0" ]; then
+            echo "::error::native build inputs diverge from the base image commit; the overlay would mix stale .so with new Python."
+            exit 1
+          fi
+          echo "OK: native build inputs match base ${BASE}."
+
+      - name: Free disk space
+        shell: bash
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/hostedtoolcache /usr/share/dotnet /usr/local/.ghcup 2>/dev/null || true
+          df -h /
+
+      - name: Compute tags
+        id: tags
+        shell: bash
+        run: |
+          echo "version=arm64-sm80-v035-$(date -u +%Y%m%d-%H%M)-$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Aliyun ACR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      # Docker Hub doubles as the registry build cache (no 10GB GHA cache cap)
+      # and as the second push target. Pulling the public base needs no login.
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push app layer (arm64)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.aarch64_v035
+          platforms: linux/arm64
+          push: true
+          # Aliyun ACR personal rejects buildx provenance attestations
+          # ("denied: unknown manifest class").
+          provenance: false
+          sbom: false
+          build-args: |
+            BASE_IMAGE=${{ github.event.inputs.base_image }}
+            GIT_SHA=${{ github.sha }}
+          tags: |
+            ${{ env.ACR_REPO }}:arm64-sm80-v035-latest
+            ${{ env.ACR_REPO }}:${{ steps.tags.outputs.version }}
+            ${{ env.DOCKERHUB_REPO }}:arm64-sm80-v035-latest
+            ${{ env.DOCKERHUB_REPO }}:${{ steps.tags.outputs.version }}
+          cache-from: type=registry,ref=${{ env.DOCKERHUB_REPO }}:buildcache-v035
+          cache-to: type=registry,ref=${{ env.DOCKERHUB_REPO }}:buildcache-v035,mode=max
+
+      - name: Prepare smoke assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p smoke
+          git ls-files 'vllm/*.py' 'vllm/**/*.py' | while read -r f; do
+            echo "$(md5sum "$f" | cut -d' ' -f1) $f"
+          done > smoke/tracked-md5.txt
+          wc -l smoke/tracked-md5.txt
+          cat > smoke/check.py <<'PYEOF'
+          import importlib.metadata as md
+          import hashlib, os
+          import vllm
+          print("vllm:", vllm.__version__)
+          assert vllm.__version__.startswith("0.35.0"), vllm.__version__
+          v = md.version("mooncake-transfer-engine-cuda13")
+          print("mooncake:", v)
+          assert v == "0.3.14+shmfix1", v
+          pkg = os.path.dirname(vllm.__file__)
+          bad, missing, checked = [], [], 0
+          for line in open("/smoke/tracked-md5.txt"):
+              want, rel = line.split()
+              assert rel.startswith("vllm/")
+              p = os.path.join(pkg, rel[len("vllm/"):])
+              if not os.path.exists(p):
+                  missing.append(rel)
+                  continue
+              got = hashlib.md5(open(p, "rb").read()).hexdigest()
+              checked += 1
+              if got != want:
+                  bad.append(rel)
+          print(f"md5-check: {checked} files, {len(bad)} mismatches, {len(missing)} missing")
+          assert not bad and not missing, (bad[:5], missing[:5])
+          print("smoke OK")
+          PYEOF
+
+      - name: In-job smoke — pulled image matches this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMG="${{ env.DOCKERHUB_REPO }}:${{ steps.tags.outputs.version }}"
+          docker pull --quiet "${IMG}"
+          docker run --rm --entrypoint python3 -v "$PWD/smoke:/smoke:ro" "${IMG}" /smoke/check.py
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tags.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: vllm-backport arm64/sm80 v035 ${{ steps.tags.outputs.version }}
+          body: |
+            ARM64 + A100 (sm80) image, v0.35.0 application overlay, dual-pushed to ACR and Docker Hub.
+
+            - Floating: `${{ env.ACR_REPO }}:arm64-sm80-v035-latest`
+            - Immutable: `${{ env.ACR_REPO }}:${{ steps.tags.outputs.version }}`
+            - Docker Hub: `${{ env.DOCKERHUB_REPO }}:${{ steps.tags.outputs.version }}`
+            - Digest: `${{ steps.build.outputs.digest }}`
+            - Base: `${{ github.event.inputs.base_image }}`
+            - Base commit: `${{ github.event.inputs.base_commit }}`
+            - Commit: ${{ github.sha }}
+
+            **Pre-flight on target node:**
+            ```
+            docker run --rm --gpus all --entrypoint python3 <img> \
+              -c 'import torch; print(torch.cuda.get_arch_list())'
+            ```
+            Must include `sm_80`.
+
+            **Isolated-network distribution:** pull -> save -> NFS tar -> `docker load` on each node.
+
+      - name: Summary
+        shell: bash
+        run: |
+          {
+            echo "### vllm-backport arm64/sm80 v035 image"
+            echo ""
+            echo "- \`${ACR_REPO}:arm64-sm80-v035-latest\` (floating)"
+            echo "- \`${ACR_REPO}:${{ steps.tags.outputs.version }}\` (immutable)"
+            echo "- \`${DOCKERHUB_REPO}:${{ steps.tags.outputs.version }}\`"
+            echo "- digest \`${{ steps.build.outputs.digest }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          ACR_REPO: ${{ env.ACR_REPO }}
+          DOCKERHUB_REPO: ${{ env.DOCKERHUB_REPO }}
