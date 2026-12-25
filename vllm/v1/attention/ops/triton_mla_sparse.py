@@ -394,6 +394,10 @@ def triton_mla_sparse_fwd(
     kv_lora_rank: int = 512,
     return_lse: bool = False,
     num_kv_splits: int | None = None,
+    block_h: int = 16,
+    block_n: int = 64,
+    num_warps: int = 8,
+    num_stages: int = 1,
 ) -> tuple[torch.Tensor, torch.Tensor | None]:
     """Compute sparse MLA attention over a flat BF16/FP16 latent KV cache.
 
@@ -407,6 +411,7 @@ def triton_mla_sparse_fwd(
         return_lse: If True, also return `[num_tokens, num_heads]` natural-log
             LSE in FP32.
         num_kv_splits: Optional override for split-KV parallelism.
+        block_h, block_n, num_warps, num_stages: Kernel launch geometry.
 
     Returns:
         `(out, lse)` where `out` has shape `[num_tokens, num_heads, kv_lora_rank]`
@@ -444,8 +449,6 @@ def triton_mla_sparse_fwd(
     kv_contig = kv if kv.stride(-1) == 1 else kv.contiguous()
     idx_contig = indices if indices.stride(-1) == 1 else indices.contiguous()
 
-    block_h = 16
-    block_n = 32
     sm_scale_log2 = float(sm_scale) * LOG2E
     splits = (
         num_kv_splits
@@ -487,8 +490,8 @@ def triton_mla_sparse_fwd(
             RETURN_LSE=return_lse,
             LOGE2=LOGE2,
             KV_NVFP4=kv_nvfp4,
-            num_warps=4,
-            num_stages=1,
+            num_warps=num_warps,
+            num_stages=num_stages,
         )
         return out, lse
 
@@ -527,8 +530,8 @@ def triton_mla_sparse_fwd(
         BLOCK_H=block_h,
         BLOCK_N=block_n,
         KV_NVFP4=kv_nvfp4,
-        num_warps=4,
-        num_stages=1,
+        num_warps=num_warps,
+        num_stages=num_stages,
     )
     _triton_mla_sparse_reduce_kernel[(num_tokens, num_heads)](
         partial_out,
