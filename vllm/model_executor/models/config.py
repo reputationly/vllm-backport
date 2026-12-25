@@ -32,6 +32,25 @@ class VerifyAndUpdateConfig:
         return
 
 
+class BailingModelConfig(VerifyAndUpdateConfig):
+    @staticmethod
+    def verify_and_update_model_config(model_config: "ModelConfig") -> None:
+        text = model_config.hf_text_config
+        if getattr(text, "layer_types", None) is None:
+            from vllm.transformers_utils.configs.bailing_moe_v3_vl import (
+                _build_layer_types,
+            )
+
+            text.layer_types = _build_layer_types(
+                text.num_hidden_layers, text.layer_group_size
+            )
+
+        ratio = getattr(text, "index_compress_ratio", None)
+        if getattr(text, "index_topk", None) is not None and ratio and ratio > 1:
+            # Sparse MLA uses the pool size to count the unfinished tail.
+            text.index_kpool = ratio
+
+
 class AliceAIForCausalLMConfig(VerifyAndUpdateConfig):
     @staticmethod
     def verify_and_update_model_config(model_config: "ModelConfig") -> None:
@@ -1874,6 +1893,8 @@ class LongcatFlashNgramForCausalLMConfig(VerifyAndUpdateConfig):
 
 MODELS_CONFIG_MAP: dict[str, type[VerifyAndUpdateConfig]] = {
     "AliceAIForCausalLM": AliceAIForCausalLMConfig,
+    "BailingMoeV3ForCausalLM": BailingModelConfig,
+    "BailingMoeV3VLForConditionalGeneration": BailingModelConfig,
     "ColBERTJinaRobertaModel": JinaRobertaModelConfig,
     "ColQwen3_5": ColQwen3_5Config,
     "D3ForSequenceClassification": D3ForSequenceClassificationConfig,
