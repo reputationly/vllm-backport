@@ -2049,6 +2049,24 @@ class GlmLoopAttention(DeepseekV32Attention):
     ) -> torch.Tensor:
         """`_concat_mqa_query` of `q_nope @ W_UK`, with the product and
         the RoPE'd `q_pe` (from `rope_into`) written into the query."""
+        if not isinstance(impl, FlashMLASparseImpl):
+            q = torch.empty(
+                (
+                    q_nope.shape[0],
+                    q_nope.shape[1],
+                    self.kv_lora_rank + self.qk_rope_head_dim,
+                ),
+                dtype=q_nope.dtype,
+                device=q_nope.device,
+            )
+            rank = self.kv_lora_rank
+            torch.bmm(
+                q_nope.transpose(0, 1),
+                self.W_UK_T,
+                out=q[..., :rank].transpose(0, 1),
+            )
+            rope_into(q[..., rank:])
+            return q
         q_concat_buffer, *_ = current_workspace_manager().get_simultaneous(
             *impl.workspace_specs
         )
@@ -2064,6 +2082,8 @@ class GlmLoopAttention(DeepseekV32Attention):
     def _concat_mqa_query(
         impl: FlashMLASparseImpl, ql_nope: torch.Tensor, q_pe: torch.Tensor
     ) -> torch.Tensor:
+        if not isinstance(impl, FlashMLASparseImpl):
+            return torch.cat((ql_nope, q_pe), dim=-1)
         q_concat_buffer, *_ = current_workspace_manager().get_simultaneous(
             *impl.workspace_specs
         )
@@ -2562,6 +2582,7 @@ class GlmLoopAttention(DeepseekV32Attention):
             num_actual == 1
             and self._head_weights()
             and gemv.head_matmul_supported(x, w_uv)
+            and current_platform.has_device_capability(90)
         ):
             gemv.head_matmul(x, w_uv, out)
         elif not self._uv_into_o_proj(x, output):

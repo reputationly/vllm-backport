@@ -7,7 +7,12 @@ import torch
 from vllm.platforms import current_platform
 from vllm.triton_utils import tl, triton
 from vllm.utils.deep_gemm import mqa_logits_use_mx_scales
-from vllm.v1.attention.ops.common import pack_ue8m0_x4
+from vllm.v1.attention.ops.common import (
+    e4m3_uint8_to_f32,
+    f32_to_e4m3_uint8,
+    pack_ue8m0_x4,
+)
+from vllm.v1.attention.ops.nvfp4_ds_mla_store import _nvfp4_e2m1_quantize
 from vllm.v1.kv_cache_interface import is_quantized_kv_cache
 
 # Cache of tiny 1-element dummy tensors (per device, dtype) reused by the
@@ -61,17 +66,28 @@ def _get_cos_sin(
 
 
 @triton.jit
-def _fp8_ue8m0_quantize(vals, FP8_MAX: tl.constexpr, USE_FNUZ: tl.constexpr):
+def _fp8_ue8m0_quantize(
+    vals,
+    FP8_MAX: tl.constexpr,
+    USE_FNUZ: tl.constexpr,
+    EMULATE_FP8: tl.constexpr = False,
+):
     """Quantize float32 values to FP8 E4M3 with a ue8m0 (power-of-2) scale.
 
     Returns (fp8_vals, scale) so the caller can store them or reuse the scale.
+    When `EMULATE_FP8` is True (CUDA SM < 8.9), returns `uint8` E4M3FN bytes
+    without emitting `tl.float8e4nv` instructions.
     """
     vals = vals.to(tl.float32)
     amax = tl.max(tl.abs(vals))
     scale = tl.div_rn(tl.maximum(amax, 1e-4), FP8_MAX)
     scale = tl.math.exp2(tl.math.ceil(tl.math.log2(scale)))
-    fp8_dtype = tl.float8e4b8 if USE_FNUZ else tl.float8e4nv
-    fp8_vals = tl.div_rn(vals, scale).to(fp8_dtype)
+    scaled = tl.div_rn(vals, scale)
+    if EMULATE_FP8:
+        fp8_vals = f32_to_e4m3_uint8(scaled)
+    else:
+        fp8_dtype = tl.float8e4b8 if USE_FNUZ else tl.float8e4nv
+        fp8_vals = scaled.to(fp8_dtype)
     return fp8_vals, scale
 
 
@@ -92,8 +108,9 @@ def _fp8_quant_and_cache_write(
     MX_SCALE: tl.constexpr,
     FP8_MAX: tl.constexpr,
     USE_FNUZ: tl.constexpr,
+    EMULATE_FP8: tl.constexpr = False,
 ):
-    k_fp8, scale = _fp8_ue8m0_quantize(vals, FP8_MAX, USE_FNUZ)
+    k_fp8, scale = _fp8_ue8m0_quantize(vals, FP8_MAX, USE_FNUZ, EMULATE_FP8)
 
     block_idx = slot_idx // cache_block_size
     block_offset = slot_idx % cache_block_size
@@ -200,13 +217,13 @@ def _fused_norm_rope_kernel(
     USE_PDL: tl.constexpr,
     FP8_MAX: tl.constexpr,
     USE_FNUZ: tl.constexpr,
+    EMULATE_FP8: tl.constexpr = False,
 ):
     tok_idx = tl.program_id(0).to(tl.int64)
     pid = tl.program_id(1)
     if USE_PDL:
         tl.extra.cuda.gdc_wait()
         tl.extra.cuda.gdc_launch_dependents()
-    fp8_dtype = tl.float8e4b8 if USE_FNUZ else tl.float8e4nv
     if pid == 3:
         if not HAS_INDEXER:
             # Shared layer: reuse the previous indexer layer's top-k; do not
@@ -317,40 +334,64 @@ def _fused_norm_rope_kernel(
                 amax = tl.max(tl.abs(kv_2d), axis=1, keep_dims=True)
                 # sf = e4m3(max(amax/6, 2^-9)), round-to-nearest like
                 # cvt_warp_fp16_to_fp4.
-                sf8 = tl.maximum(amax * (1.0 / 6.0), 0.001953125).to(tl.float8e4nv)
-                q = kv_2d * (1.0 / sf8.to(tl.float32))
-                qp = tl.reshape(q, (KV_DIM // 2, 2))
-                sel = tl.arange(0, 2)[None, :]
-                even = tl.sum(tl.where(sel == 0, qp, 0.0), axis=1)
-                odd = tl.sum(tl.where(sel == 1, qp, 0.0), axis=1)
-                # Same instruction the CUDA writer uses, so the two are bit-exact
-                # by construction: dest byte = {high: odd, low: even}.
-                packed = tl.inline_asm_elementwise(
-                    "{ .reg .b8 t; .reg .b32 w;"
-                    " cvt.rn.satfinite.e2m1x2.f32 t, $2, $1;"
-                    " mov.b32 w, {t, t, t, t}; and.b32 $0, w, 255; }",
-                    "=r,f,f",
-                    [even, odd],
-                    dtype=tl.int32,
-                    is_pure=True,
-                    pack=1,
-                ).to(tl.uint8)
-                tl.store(
-                    mla_cache_ptr + byte_base + tl.arange(0, KV_DIM // 2),
-                    packed.to(tl.float8e4nv, bitcast=True),
-                )
-                # RoPE: unscaled e4m3, interleaved like the fp8_ds_mla path
-                rope_base = mla_cache_ptr + byte_base + KV_DIM // 2
-                tl.store(rope_base + dim_off * 2, r1.to(tl.float8e4nv))
-                tl.store(rope_base + dim_off * 2 + 1, r2.to(tl.float8e4nv))
-                # scales, permuted: byte(s) = 8*(s&3) + (s>>2)
-                sf_tile = tl.arange(0, MLA_NUM_TILES)
-                sf_perm = 8 * (sf_tile % 4) + (sf_tile // 4)
-                tl.store(
-                    mla_cache_ptr + byte_base + (KV_DIM // 2 + 64) + sf_perm,
-                    tl.reshape(sf8, (MLA_NUM_TILES,)),
-                )
-                return
+                sf_scaled = tl.maximum(amax * (1.0 / 6.0), 0.001953125)
+                if EMULATE_FP8:
+                    sf_code = f32_to_e4m3_uint8(sf_scaled)
+                    sf_val = e4m3_uint8_to_f32(sf_code)
+                    q = kv_2d / sf_val
+                    code = _nvfp4_e2m1_quantize(q)
+                    qp = tl.reshape(code, (KV_DIM // 2, 2))
+                    even, odd = tl.split(qp)
+                    packed = (even | (odd << 4)).to(tl.uint8)
+                    tl.store(
+                        mla_cache_ptr + byte_base + tl.arange(0, KV_DIM // 2),
+                        packed,
+                    )
+                    rope_base = mla_cache_ptr + byte_base + KV_DIM // 2
+                    tl.store(rope_base + dim_off * 2, f32_to_e4m3_uint8(r1))
+                    tl.store(rope_base + dim_off * 2 + 1, f32_to_e4m3_uint8(r2))
+                    sf_tile = tl.arange(0, MLA_NUM_TILES)
+                    sf_perm = 8 * (sf_tile % 4) + (sf_tile // 4)
+                    tl.store(
+                        mla_cache_ptr + byte_base + (KV_DIM // 2 + 64) + sf_perm,
+                        tl.reshape(sf_code, (MLA_NUM_TILES,)),
+                    )
+                    return
+                else:
+                    sf8 = sf_scaled.to(tl.float8e4nv)
+                    q = kv_2d * (1.0 / sf8.to(tl.float32))
+                    qp = tl.reshape(q, (KV_DIM // 2, 2))
+                    sel = tl.arange(0, 2)[None, :]
+                    even = tl.sum(tl.where(sel == 0, qp, 0.0), axis=1)
+                    odd = tl.sum(tl.where(sel == 1, qp, 0.0), axis=1)
+                    # Same instruction the CUDA writer uses, so the two are bit-exact
+                    # by construction: dest byte = {high: odd, low: even}.
+                    packed = tl.inline_asm_elementwise(
+                        "{ .reg .b8 t; .reg .b32 w;"
+                        " cvt.rn.satfinite.e2m1x2.f32 t, $2, $1;"
+                        " mov.b32 w, {t, t, t, t}; and.b32 $0, w, 255; }",
+                        "=r,f,f",
+                        [even, odd],
+                        dtype=tl.int32,
+                        is_pure=True,
+                        pack=1,
+                    ).to(tl.uint8)
+                    tl.store(
+                        mla_cache_ptr + byte_base + tl.arange(0, KV_DIM // 2),
+                        packed.to(tl.float8e4nv, bitcast=True),
+                    )
+                    # RoPE: unscaled e4m3, interleaved like the fp8_ds_mla path
+                    rope_base = mla_cache_ptr + byte_base + KV_DIM // 2
+                    tl.store(rope_base + dim_off * 2, r1.to(tl.float8e4nv))
+                    tl.store(rope_base + dim_off * 2 + 1, r2.to(tl.float8e4nv))
+                    # scales, permuted: byte(s) = 8*(s&3) + (s>>2)
+                    sf_tile = tl.arange(0, MLA_NUM_TILES)
+                    sf_perm = 8 * (sf_tile % 4) + (sf_tile // 4)
+                    tl.store(
+                        mla_cache_ptr + byte_base + (KV_DIM // 2 + 64) + sf_perm,
+                        tl.reshape(sf8, (MLA_NUM_TILES,)),
+                    )
+                    return
 
             if MLA_CACHE_DS_MLA:
                 # fp8_ds_mla layout (DeepSeek-V3.2, KV_DIM == 512): per-128-element
@@ -371,6 +412,7 @@ def _fused_norm_rope_kernel(
                 # concat_and_cache_ds_mla kernel; floored to FLT_MIN.
                 tile_scale = tl.maximum(tile_amax * (1.0 / FP8_MAX), 1e-4)
                 tile_scale = tl.math.exp2(tl.math.ceil(tl.math.log2(tile_scale)))
+                fp8_dtype = tl.float8e4b8 if USE_FNUZ else tl.float8e4nv
                 kv_c_fp8 = tl.reshape((kv_2d / tile_scale).to(fp8_dtype), (KV_DIM,))
                 tl.store(mla_cache_ptr + byte_base + kv_block, kv_c_fp8)
                 tile_off = tl.arange(0, MLA_NUM_TILES)
@@ -390,6 +432,7 @@ def _fused_norm_rope_kernel(
             )
             # kv_c_normed (KV_DIM elements)
             if MLA_CACHE_FP8:
+                fp8_dtype = tl.float8e4b8 if USE_FNUZ else tl.float8e4nv
                 scale = 1.0
                 if not SKIP_MLA_SCALE:
                     scale = tl.load(mla_cache_scale_ptr)
@@ -401,6 +444,7 @@ def _fused_norm_rope_kernel(
                 tl.store(dst + kv_block, kv_c)
             # k_pe_roped (from registers, interleaved layout)
             if MLA_CACHE_FP8:
+                fp8_dtype = tl.float8e4b8 if USE_FNUZ else tl.float8e4nv
                 tl.store(dst + KV_DIM + dim_off * 2, (r1 / scale).to(fp8_dtype))
                 tl.store(dst + KV_DIM + dim_off * 2 + 1, (r2 / scale).to(fp8_dtype))
             else:
@@ -512,6 +556,7 @@ def _fused_norm_rope_kernel(
                 INDEXER_CACHE_MX_SCALE,
                 FP8_MAX,
                 USE_FNUZ,
+                EMULATE_FP8,
             )
 
 
@@ -577,6 +622,9 @@ def fused_norm_rope(
         slot_mapping = None
 
     # --- Indexer K cache setup ---
+    emulate_fp8 = current_platform.is_cuda() and not (
+        current_platform.has_device_capability(89)
+    )
     if indexer_k_cache is not None:
         assert slot_mapping is not None
         if indexer_slot_mapping is None:
@@ -596,7 +644,7 @@ def fused_norm_rope(
                 f"multiple of {_INDEXER_CACHE_BLOCK_TILE} for the shuffled layout"
             )
         idx_cache_stride = indexer_k_cache.stride(0)
-        if indexer_k_cache.dtype == torch.uint8:
+        if indexer_k_cache.dtype == torch.uint8 and not emulate_fp8:
             indexer_k_cache = indexer_k_cache.view(_FP8_DTYPE)
         # The head tile is a byte count; the kernel indexes the cache in elements.
         idx_cache_head_tile = (
@@ -631,7 +679,7 @@ def fused_norm_rope(
             mla_entry_stride = u8_cache.stride(1)
             mla_ds_scale_view = u8_cache.view(torch.float32)
             mla_ds_rope_view = u8_cache.view(torch.bfloat16)
-            mla_kv_cache = u8_cache.view(_FP8_DTYPE)
+            mla_kv_cache = u8_cache if emulate_fp8 else u8_cache.view(_FP8_DTYPE)
         else:
             mla_block_stride = mla_kv_cache.stride(0)
             mla_entry_stride = mla_kv_cache.stride(1)
@@ -741,6 +789,7 @@ def fused_norm_rope(
         INDEX_ROPE_INTERLEAVE=index_rope_interleave,
         FP8_MAX=_FP8_MAX,
         USE_FNUZ=_USE_FNUZ,
+        EMULATE_FP8=emulate_fp8,
         **pdl_kwargs,
     )
     return q_c_out
@@ -798,6 +847,7 @@ def _fused_q_kernel(
     USE_PDL: tl.constexpr,
     FP8_MAX: tl.constexpr,
     USE_FNUZ: tl.constexpr,
+    EMULATE_FP8: tl.constexpr = False,
 ):
     tok_idx = tl.program_id(0).to(tl.int64)
     pid = tl.program_id(1)
@@ -805,38 +855,39 @@ def _fused_q_kernel(
     if USE_PDL:
         tl.extra.cuda.gdc_wait()
         tl.extra.cuda.gdc_launch_dependents()
-    fp8_dtype = tl.float8e4b8 if USE_FNUZ else tl.float8e4nv
 
     if pid == 2:
         # ql_nope quantize + pack into the front of mqa_q_fp8. On the bf16
         # query path ql_nope is consumed as-is (no pack), so skip entirely.
-        if not QUANTIZE_MQA:
-            return
-        if 2 * head_idx >= NUM_Q_HEADS:
-            return
+        # Nest under `if QUANTIZE_MQA:` rather than an early `return` so Triton
+        # prunes the `fp8e4nv` cast at compile time on SM < 8.9.
+        if QUANTIZE_MQA:
+            fp8_dtype = tl.float8e4b8 if USE_FNUZ else tl.float8e4nv
+            if 2 * head_idx >= NUM_Q_HEADS:
+                return
 
-        scale = tl.load(q_scale_ptr)
-        for local_head in range(2):
-            q_head_idx = head_idx * 2 + local_head
-            if q_head_idx < NUM_Q_HEADS:
-                ql_nope_off = tl.arange(0, QL_NOPE_BLOCK)
-                ql_nope_mask = ql_nope_off < QL_NOPE_DIM
-                ql_nope = tl.load(
-                    ql_nope_ptr
-                    + tok_idx * ql_nope_stride0
-                    + q_head_idx * ql_nope_stride1
-                    + ql_nope_off,
-                    mask=ql_nope_mask,
-                ).to(tl.float32)
-                ql_nope_fp8 = (ql_nope / scale).to(fp8_dtype)
-                tl.store(
-                    mqa_q_fp8_ptr
-                    + tok_idx * mqa_q_fp8_stride0
-                    + q_head_idx * mqa_q_fp8_stride1
-                    + ql_nope_off,
-                    ql_nope_fp8,
-                    mask=ql_nope_mask,
-                )
+            scale = tl.load(q_scale_ptr)
+            for local_head in range(2):
+                q_head_idx = head_idx * 2 + local_head
+                if q_head_idx < NUM_Q_HEADS:
+                    ql_nope_off = tl.arange(0, QL_NOPE_BLOCK)
+                    ql_nope_mask = ql_nope_off < QL_NOPE_DIM
+                    ql_nope = tl.load(
+                        ql_nope_ptr
+                        + tok_idx * ql_nope_stride0
+                        + q_head_idx * ql_nope_stride1
+                        + ql_nope_off,
+                        mask=ql_nope_mask,
+                    ).to(tl.float32)
+                    ql_nope_fp8 = (ql_nope / scale).to(fp8_dtype)
+                    tl.store(
+                        mqa_q_fp8_ptr
+                        + tok_idx * mqa_q_fp8_stride0
+                        + q_head_idx * mqa_q_fp8_stride1
+                        + ql_nope_off,
+                        ql_nope_fp8,
+                        mask=ql_nope_mask,
+                    )
         return
     elif pid == 0:
         # q_pe RoPE + quantize + pack into the tail of mqa_q_fp8.
@@ -872,6 +923,7 @@ def _fused_q_kernel(
                 r1 = x1 * cos - x2 * sin
                 r2 = x2 * cos + x1 * sin
                 if QUANTIZE_MQA:
+                    fp8_dtype = tl.float8e4b8 if USE_FNUZ else tl.float8e4nv
                     tl.store(
                         mqa_q_fp8_ptr
                         + tok_idx * mqa_q_fp8_stride0
@@ -945,7 +997,9 @@ def _fused_q_kernel(
         index_q = tl.where(in_rope, roped, index_q)
 
         # Index Q Quantize (from registers)
-        index_q_fp8, index_q_scale = _fp8_ue8m0_quantize(index_q, FP8_MAX, USE_FNUZ)
+        index_q_fp8, index_q_scale = _fp8_ue8m0_quantize(
+            index_q, FP8_MAX, USE_FNUZ, EMULATE_FP8
+        )
         tl.store(
             index_q_fp8_ptr
             + tok_idx * index_q_fp8_stride0
@@ -986,17 +1040,33 @@ def fused_q(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Fuse the MQA-query and indexer-query RoPE/quantization.
 
+    All input tensors must have unit inner stride (`stride(-1) == 1`); outer
+    strides may be non-contiguous (e.g. column slices such as `kw[:, head_dim:]`
+    or split Q projections).
+
     Returns `(index_q_fp8, index_weights_out, mqa_q)`. When `quantize_mqa`
     is True (FlashInfer sparse, fp8 query) `mqa_q` is a single fp8 tensor
     packing `[ql_nope; q_pe]`. When False (FlashMLA sparse, bf16 query) it is
     the RoPE'd `q_pe` in bf16; the caller pairs it with `ql_nope` as the
     `(ql_nope, q_pe)` tuple the backend expects.
     """
-    assert positions.ndim == 1
+    assert positions.ndim == 1 and positions.stride(-1) == 1, (
+        f"positions must be 1D with unit stride, got shape={positions.shape}, "
+        f"stride={positions.stride()}"
+    )
     assert positions.dtype == torch.int64
-    assert q_pe.ndim == 3
-    assert q_pe_cos_sin_cache.ndim == 2
-    assert ql_nope.ndim == 3
+    assert q_pe.ndim == 3 and q_pe.stride(-1) == 1, (
+        f"q_pe must be 3D with unit inner stride, got shape={q_pe.shape}, "
+        f"stride={q_pe.stride()}"
+    )
+    assert q_pe_cos_sin_cache.ndim == 2 and q_pe_cos_sin_cache.stride(-1) == 1, (
+        "q_pe_cos_sin_cache must be 2D with unit inner stride, got "
+        f"shape={q_pe_cos_sin_cache.shape}, stride={q_pe_cos_sin_cache.stride()}"
+    )
+    assert ql_nope.ndim == 3 and ql_nope.stride(-1) == 1, (
+        f"ql_nope must be 3D with unit inner stride, got shape={ql_nope.shape}, "
+        f"stride={ql_nope.stride()}"
+    )
     assert ql_nope.shape[:2] == q_pe.shape[:2]
     assert q_scale.dtype == torch.float32 and q_scale.numel() == 1
     num_tokens = positions.shape[0]
@@ -1010,9 +1080,23 @@ def fused_q(
         index_q = _dummy((1, 1, 1), q_pe.dtype, q_pe.device)
         index_q_cos_sin_cache = q_pe_cos_sin_cache
         index_weights = _dummy((1, 1), torch.float32, q_pe.device)
-    assert index_q is not None and index_q.ndim == 3
-    assert index_q_cos_sin_cache is not None
-    assert index_weights is not None
+    assert index_q is not None and index_q.ndim == 3 and index_q.stride(-1) == 1, (
+        "index_q must be 3D with unit inner stride"
+    )
+    assert (
+        index_q_cos_sin_cache is not None
+        and index_q_cos_sin_cache.ndim == 2
+        and index_q_cos_sin_cache.stride(-1) == 1
+    ), "index_q_cos_sin_cache must be 2D with unit inner stride"
+    assert (
+        index_weights is not None
+        and index_weights.ndim == 2
+        and index_weights.stride(-1) == 1
+    ), (
+        "index_weights must be 2D with unit inner stride, got "
+        f"shape={None if index_weights is None else index_weights.shape}, "
+        f"stride={None if index_weights is None else index_weights.stride()}"
+    )
     num_index_q_heads = index_q.shape[1]
     index_q_head_dim = index_q.shape[2]
     # fused_q is shared with the ROCm path, and the CuTeDSL module imports
@@ -1078,6 +1162,10 @@ def fused_q(
     pdl_kwargs = (
         {"USE_PDL": use_pdl, "launch_pdl": True} if use_pdl else {"USE_PDL": use_pdl}
     )
+    emulate_fp8 = current_platform.is_cuda() and not (
+        current_platform.has_device_capability(89)
+    )
+    index_q_fp8_arg = index_q_fp8.view(torch.uint8) if emulate_fp8 else index_q_fp8
     _fused_q_kernel[(num_tokens, 3, grid_heads)](
         positions,
         q_pe,
@@ -1094,9 +1182,9 @@ def fused_q(
         index_q_cos_sin_cache,
         index_q_cos_sin_cache.stride(0),
         index_q_cos_sin_cache.shape[-1] // 2,
-        index_q_fp8,
-        index_q_fp8.stride(0),
-        index_q_fp8.stride(1),
+        index_q_fp8_arg,
+        index_q_fp8_arg.stride(0),
+        index_q_fp8_arg.stride(1),
         index_q_head_dim,
         ql_nope,
         ql_nope.stride(0),
@@ -1121,6 +1209,7 @@ def fused_q(
         QUANTIZE_MQA=quantize_mqa,
         FP8_MAX=_FP8_MAX,
         USE_FNUZ=_USE_FNUZ,
+        EMULATE_FP8=emulate_fp8,
         **pdl_kwargs,
         # num_warps=1 is optimal here: each program is a single 128-element
         # rope+quant, so the kernel is program-count/occupancy bound, not

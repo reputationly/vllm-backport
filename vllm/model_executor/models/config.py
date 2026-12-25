@@ -264,6 +264,7 @@ class GlmLoopForCausalLMConfig(VerifyAndUpdateConfig):
         elif attention_config.backend not in (
             AttentionBackendEnum.FLASHMLA_SPARSE,
             AttentionBackendEnum.FLASHINFER_MLA_SPARSE,
+            AttentionBackendEnum.TRITON_MLA_SPARSE,
         ):
             reject(
                 "--attention-backend",

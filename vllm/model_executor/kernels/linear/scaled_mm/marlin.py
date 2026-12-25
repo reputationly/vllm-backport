@@ -11,8 +11,10 @@ from vllm.model_executor.layers.quantization.utils.fp8_utils import (
 )
 from vllm.model_executor.layers.quantization.utils.marlin_utils_fp8 import (
     apply_fp8_marlin_linear,
+    apply_mxfp8_marlin_linear,
     is_fp8_marlin_supported,
     prepare_fp8_layer_for_marlin,
+    prepare_mxfp8_layer_for_marlin,
 )
 from vllm.model_executor.layers.quantization.utils.quant_utils import (
     QuantKey,
@@ -59,8 +61,11 @@ class MarlinFP8ScaledMMLinearKernel(FP8ScaledMMLinearKernel):
         self, c: FP8ScaledMMLinearLayerConfig, layer_param_names: Sequence[str]
     ) -> None:
         super().__init__(c, layer_param_names)
-        self.block_quant = self.config.weight_quant_key in {kFp8Static128BlockSym}
+        self.block_quant = self.config.weight_quant_key.scale.group_shape.is_per_group()
         self.size_k_first = not self.block_quant
+        self.mxfp8 = self.block_quant and (
+            self.config.weight_quant_key.scale.group_shape.col == 32
+        )
 
     @staticmethod
     def _block_scale_name(layer: torch.nn.Module) -> str:
@@ -69,6 +74,13 @@ class MarlinFP8ScaledMMLinearKernel(FP8ScaledMMLinearKernel):
         return "weight_scale"
 
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
+        if self.mxfp8:
+            # GLM-5.4's UE8M0 1x32 block checkpoint uses the dedicated
+            # MXFP8 Marlin repack and scale permutation.
+            if not hasattr(layer, "weight_scale"):
+                layer.register_parameter("weight_scale", layer.weight_scale_inv)
+            prepare_mxfp8_layer_for_marlin(layer)
+            return
         if self.block_quant:
             scale_name = self._block_scale_name(layer)
             weight, weight_scale = process_fp8_weight_block_strategy(
@@ -88,6 +100,16 @@ class MarlinFP8ScaledMMLinearKernel(FP8ScaledMMLinearKernel):
         x: torch.Tensor,
         bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
+        if self.mxfp8:
+            return apply_mxfp8_marlin_linear(
+                input=x,
+                weight=layer.weight,
+                weight_scale=layer.weight_scale,
+                workspace=None,
+                size_n=layer.output_size_per_partition,
+                size_k=layer.input_size_per_partition,
+                bias=bias,
+            )
         if self.block_quant:
             weight_scale = getattr(layer, self._block_scale_name(layer))
         else:

@@ -187,6 +187,28 @@ def _expand_quantization_exclusions(config, layout: GlmLoopLayout) -> None:
                 if source == int(physical):
                     expanded.append(f"{prefix or ''}layers.{slot}{suffix or ''}")
         quant_config[key] = list(dict.fromkeys(expanded))
+
+    quantized_layers = quant_config.get("quantized_layers")
+    if isinstance(quantized_layers, dict) and quantized_layers:
+        quantized_layer_re = re.compile(
+            r"^(?P<prefix>(?:model\.language_model\.|model\.)?layers\.)"
+            r"(?P<physical>\d+)(?P<suffix>\..*)?$"
+        )
+        expanded_quantized_layers = {}
+        for name, recipe in quantized_layers.items():
+            match = quantized_layer_re.match(name)
+            if match is None:
+                expanded_quantized_layers[name] = recipe
+                continue
+            prefix, physical, suffix = match.groups()
+            expanded_quantized_layers[name] = recipe
+            for slot, source in enumerate(layout.effective_to_physical):
+                if source == int(physical):
+                    expanded_quantized_layers.setdefault(
+                        f"{prefix}{slot}{suffix or ''}", recipe
+                    )
+        quant_config["quantized_layers"] = expanded_quantized_layers
+
     config.quantization_config = quant_config
 
 
