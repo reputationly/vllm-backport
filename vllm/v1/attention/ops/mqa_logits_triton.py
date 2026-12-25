@@ -29,8 +29,10 @@ def _compute_mqa_splits(num_rows: int, num_tiles: int, device_index: int | None)
     sm_count = max(1, num_compute_units(device_index))
     target_ctas = 8 * sm_count
     if num_rows >= target_ctas:
-        # Amortize Q decode across multiple key tiles when rows already fill SMs.
-        splits = triton.cdiv(num_tiles, 8)
+        # The rows already fill the SMs; splitting each row across many key
+        # tiles would replicate its Q load and add millions of tiny CTAs. This
+        # matters for long-context prefill (e.g. 8K rows x 16K key tiles).
+        splits = 1
     else:
         splits = triton.cdiv(target_ctas, num_rows)
     return max(1, min(num_tiles, splits, 65535))
