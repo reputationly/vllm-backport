@@ -371,6 +371,10 @@ review 时补回了上游的 `tests/config_utils.py`，并新增
 生产 3/3 命中；现有模型未受影响：81 DS4.1 8/8、62 Qwen3.8 3/3、93 Qwen4 2/2、
 173 GLM-5.4 1/1 仍全部 ready。原始结果在 `evidence/prod_needle_1m.json`。
 
+官网同 prompt 对比（短问答/推理/结构化/图片、30k 与 1M needle）见
+[official-compare-20261226.md](official-compare-20261226.md)，
+原始输出在 `evidence/official_compare_20261226.json`。
+
 ### Mooncake 共享池接入
 
 首轮上线确认**没有**接 Mooncake；随后已给 model 176 补上共享池：

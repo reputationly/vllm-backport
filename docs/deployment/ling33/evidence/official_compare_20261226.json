@@ -1,0 +1,377 @@
+{
+ "date": "2026-12-26",
+ "model": "Ling-3.3-flash",
+ "official_base": "https://api.ant-ling.com/v1",
+ "ours_base": "http://10.0.0.203/v1",
+ "ours_config": "GPUStack model 176, 1 replica, 6 nodes / 24xA100-40GB, TP4xPP6, MooncakeStoreConnector enabled, image arm64-sm80-v035-20261226-1119-92021469",
+ "thinking_switch": "official honors top-level enable_thinking; our vLLM branch honors chat_template_kwargs.enable_thinking. Each endpoint was given its working equivalent setting.",
+ "short_official": [
+  {
+   "id": "arith",
+   "ok": true,
+   "ttf_s": 0.545,
+   "first_content_s": 0.672,
+   "total_s": 0.813,
+   "finish": "stop",
+   "usage": {
+    "completion_tokens": 8,
+    "prompt_tokens": 30,
+    "total_tokens": 38,
+    "completion_tokens_details": {
+     "reasoning_tokens": 6
+    },
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "content": "2",
+   "reasoning": "1+1=2"
+  },
+  {
+   "id": "decimal",
+   "ok": true,
+   "ttf_s": 0.428,
+   "first_content_s": 0.842,
+   "total_s": 1.072,
+   "finish": "stop",
+   "usage": {
+    "completion_tokens": 38,
+    "prompt_tokens": 42,
+    "total_tokens": 80,
+    "completion_tokens_details": {
+     "reasoning_tokens": 34
+    },
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "content": "9.9",
+   "reasoning": "Comparing 9.11 and 9.9: 9.9 = 9.90, which is greater than 9.11."
+  },
+  {
+   "id": "pipe",
+   "ok": true,
+   "ttf_s": 0.703,
+   "first_content_s": 4.507,
+   "total_s": 6.105,
+   "finish": "stop",
+   "usage": {
+    "completion_tokens": 1305,
+    "prompt_tokens": 67,
+    "total_tokens": 1372,
+    "completion_tokens_details": {
+     "reasoning_tokens": 847
+    },
+    "prompt_tokens_details": {
+     "cached_tokens": 64
+    }
+   },
+   "content": "这是一个经典的工程问题，我们可以分步骤来推理计算：\n\n**第一步：计算甲、乙两管的工作效率**\n* 把水池的总容量看作单位“1”。\n* 甲管单独 6 小时注满，所以甲管的工作效率是：$1 \\div 6 = \\frac{1}{6}$（每小时注水 $\\frac{1}{6}$）。\n* 乙管单独 9 小时注满，所以乙管的工作效率是：$1 \\div 9 = \\frac{1}{9}$（每小时注水 $\\frac{1}{9}$）。\n\n**第二步：计算两管同时开 2 小时完成的工作量**\n* 两管同时开时的综合工作效率是：$\\frac{1}{6} + \\frac{1}{9} = \\frac{3}{18} + \\frac{2}{18} = \\frac{5}{18}$。\n* 两管同时开 2 小时，完成的工作量是：$2 \\times \\frac{5}{18} = \\frac{10}{18} = \\frac{5}{9}$。\n\n**第三步：计算剩余的工作量**\n* 水池总容量为 1，已经注了 $\\frac{5}{9}$，所以还剩下的工作量是：$1 - \\frac{5}{9} = \\frac{4}{9}$。\n\n**第四步：计算甲管还需几小时注满**\n* 剩下的 $\\frac{4}{9}$ 由甲管单独来完成。\n* 甲管的工作效率是 $\\frac{1}{6}$，所以还需要的时间是：$\\frac{4}{9} \\div \\frac{1}{6} = \\frac{4}{9} \\times 6 = \\frac{24}{9} = \\frac{8}{3}$（小时）。\n\n$\\frac{8}{3}$ 小时也就是 $2\\frac{2}{3}$ 小时，即 2 小时 40 分钟。\n\n**答：甲管还需 $\\frac{8}{3}$ 小时（即 2 小时 40 分钟）注满。**",
+   "reasoning": "1.  **理解目标：** 题目要求计算在两管同时开 2 小时后关掉乙管，甲管还需几小时注满水池。\n\n2.  **提取已知信息：**\n    *   甲管单独注满水池的时间 = 6 小时。\n    *   乙管单独注满水池的时间 = 9 小时。\n    *   两管同时开的时间 = 2 小时。\n    *   2 小时后，乙管关掉。\n    *   甲管继续注水直到水池注满。\n\n3.  **确定速率（工作效率）：**\n    *   甲管的注水速率 = $1 / 6$ 水池/小时。\n    *   乙管的注水速率 = $1 / 9$ 水池/小时。\n\n4.  **计算前 2 小时完成的工作量：**\n    *   两管同时开的综合速率 = $(1/6) + (1/9)$。\n    *   找 6 和 9 的公分母，即 18。\n    *   $1/6 = 3/18$\n    *   $1/9 = 2/18$\n    *   综合速率 = $3/18 + 2/18 = 5/18$ 水池/小时。\n    *   2 小时完成的工作量 = $2 \\times (5/18) = 10/18 = 5/9$ 水池。\n\n5.  **计算剩余工作量：**\n    *   总工作量 = 1（整个水池）。\n    *   剩余工作量 = $1 - 5/9 = 4/9$ 水池。\n\n6.  **计算甲管完成剩余工作所需的时间：**\n    *   甲管的速率 = $1/6$ 水池/小时。\n    *   所需时间 = 剩余工作量 / 甲管的速率\n    *   所需时间 = $(4/9) / (1/6)$\n    *   所需时间 = $(4/9) \\times 6 = 24/9 = 8/3$ 小时。\n\n7.  **格式化输出：**\n    *   $8/3$ 小时可以写成 $2 \\frac{2}{3}$ 小时，或者 2 小时 40 分钟。\n    *   清晰地组织步骤以展示“逐步推理”（逐步推理），正如提示词所要求的。\n\n8.  **回顾与验证：**\n    *   甲管 6 小时 -> 1/6\n    *   乙管 9 小时 -> 1/9\n    *   2 小时：甲管完成 2/6 = 1/3。乙管完成 2/9。总计 = 1/3 + 2/9 = 3/9 + 2/9 = 5/9。正确。\n    *   剩余 = 4/9。\n    *   甲管需要注满 4/9。因为甲管 1 小时注满 1/6，所以时间 = (4/9) / (1/6) = 24/9 = 8/3。正确。\n    *   8/3 小时 = 2.666... 小时 = 2 小时 40 分钟。正确。\n\n9.  **构建最终回复：** 清晰地写下步骤，使用分数和文字进行解释，确保逻辑流畅。（按照要求使用中文）。\n    *   步骤 1：计算甲管和乙管的工作效率。\n    *   步骤 2：计算两管同时开 2 小时完成的工作量。\n    *   步骤 3：计算剩余的工作量。\n    *   步骤 4：计算甲管完成剩余工作量所需的时间。\n    *   结论：给出最终答案。"
+  },
+  {
+   "id": "prefix_def",
+   "ok": true,
+   "ttf_s": 0.632,
+   "first_content_s": 0.632,
+   "total_s": 1.508,
+   "finish": "stop",
+   "usage": {
+    "completion_tokens": 79,
+    "prompt_tokens": 30,
+    "total_tokens": 109,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    },
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "content": "前缀缓存是一种优化技术，它通过存储和复用提示词（Prompt）中相同开头部分的计算结果，来避免大语言模型进行重复处理。当新的请求与之前的请求共享一段相同的文本前缀时，系统可以直接调用缓存中的键值状态，而无需重新计算这部分内容。这种方法能显著降低推理延迟并节省计算资源，特别适用于处理长文档问答或多轮对话等场景。",
+   "reasoning": ""
+  },
+  {
+   "id": "json",
+   "ok": true,
+   "ttf_s": 0.459,
+   "first_content_s": 0.459,
+   "total_s": 0.825,
+   "finish": "stop",
+   "usage": {
+    "completion_tokens": 23,
+    "prompt_tokens": 46,
+    "total_tokens": 69,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    },
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "content": "{\"answer\": 4, \"reason\": \"根据基本算术运算，2加2等于4。\"}",
+   "reasoning": ""
+  },
+  {
+   "id": "code",
+   "ok": true,
+   "ttf_s": 0.428,
+   "first_content_s": 0.428,
+   "total_s": 0.777,
+   "finish": "stop",
+   "usage": {
+    "completion_tokens": 41,
+    "prompt_tokens": 36,
+    "total_tokens": 77,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    },
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "content": "```python\ndef is_palindrome(s):\n    s = ''.join(filter(str.isalnum, s)).lower()\n    return s == s[::-1]\n```",
+   "reasoning": ""
+  }
+ ],
+ "short_ours": [
+  {
+   "id": "arith",
+   "ok": true,
+   "ttf_s": 0.569,
+   "first_content_s": 0.752,
+   "total_s": 0.786,
+   "finish": "stop",
+   "usage": {
+    "prompt_tokens": 30,
+    "total_tokens": 38,
+    "completion_tokens": 8,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "created_cache_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 5
+    },
+    "time_to_first_token_ms": 549,
+    "time_per_output_token_ms": 30.57,
+    "tokens_per_second": 32.71
+   },
+   "content": "2",
+   "reasoning": "1+1=2"
+  },
+  {
+   "id": "decimal",
+   "ok": true,
+   "ttf_s": 0.553,
+   "first_content_s": 2.295,
+   "total_s": 2.389,
+   "finish": "stop",
+   "usage": {
+    "prompt_tokens": 42,
+    "total_tokens": 104,
+    "completion_tokens": 62,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "created_cache_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 57
+    },
+    "time_per_output_token_ms": 30.05,
+    "tokens_per_second": 33.28,
+    "time_to_first_token_ms": 544
+   },
+   "content": "9.9",
+   "reasoning": "Comparing 9.11 and 9.9: Both have the same whole number part (9). Comparing the decimal parts: 0.11 vs 0.9. Since 0.9 > 0.11, 9.9 is larger."
+  },
+  {
+   "id": "pipe",
+   "ok": true,
+   "ttf_s": 0.57,
+   "first_content_s": 26.385,
+   "total_s": 39.812,
+   "finish": "stop",
+   "usage": {
+    "prompt_tokens": 67,
+    "total_tokens": 1370,
+    "completion_tokens": 1303,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "created_cache_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 856
+    },
+    "time_to_first_token_ms": 558,
+    "time_per_output_token_ms": 30.14,
+    "tokens_per_second": 33.18
+   },
+   "content": "这是一个经典的工程问题，我们可以把水池的总容量看作单位“1”。下面是逐步推理的过程：\n\n**第一步：计算甲、乙两管的工作效率**\n* 甲管单独 6 小时注满，所以甲管每小时注水：$1 \\div 6 = \\frac{1}{6}$\n* 乙管单独 9 小时注满，所以乙管每小时注水：$1 \\div 9 = \\frac{1}{9}$\n\n**第二步：计算两管同时开 2 小时完成的工作量**\n* 两管同时开，每小时的注水量（合效率）为：$\\frac{1}{6} + \\frac{1}{9} = \\frac{3}{18} + \\frac{2}{18} = \\frac{5}{18}$\n* 两管同时开 2 小时，注满的水量为：$\\frac{5}{18} \\times 2 = \\frac{10}{18} = \\frac{5}{9}$\n\n**第三步：计算还剩下多少工作量未完成**\n* 水池总容量为 1，已经注了 $\\frac{5}{9}$，所以还剩下的水量为：$1 - \\frac{5}{9} = \\frac{4}{9}$\n\n**第四步：计算甲管还需几小时注满剩下的部分**\n* 关掉乙管后，只剩下甲管注水。甲管每小时注水 $\\frac{1}{6}$。\n* 甲管注满剩下的 $\\frac{4}{9}$ 所需的时间为：$\\frac{4}{9} \\div \\frac{1}{6} = \\frac{4}{9} \\times 6 = \\frac{24}{9} = \\frac{8}{3}$ （小时）\n\n$\\frac{8}{3}$ 小时也就是 $2\\frac{2}{3}$ 小时，即 2 小时 40 分钟。\n\n**答：甲管还需 $\\frac{8}{3}$ 小时（即 2 小时 40 分钟）注满。**",
+   "reasoning": "1.  **理解目标：** 题目要求计算在甲、乙两管同时开 2 小时后关掉乙管，甲管还需几小时才能注满水池。\n\n2.  **提取已知信息：**\n    *   甲管单独注满水池的时间 = 6 小时。\n    *   乙管单独注满水池的时间 = 9 小时。\n    *   两管同时开的时间 = 2 小时。\n    *   2 小时后，乙管关掉。\n    *   甲管继续注水直到水池注满。\n\n3.  **确定工作效率（速率）：**\n    *   设总工作量为 1（代表整个水池的容量）。\n    *   甲管的工作效率 = $1 / 6$（每小时注入水池的几分之几）。\n    *   乙管的工作效率 = $1 / 9$（每小时注入水池的几分之几）。\n\n4.  **计算前 2 小时完成的工作量：**\n    *   两管同时开时的合效率 = 甲管效率 + 乙管效率 = $1/6 + 1/9$。\n    *   找分母 6 和 9 的最小公倍数，即 18。\n    *   $1/6 = 3/18$\n    *   $1/9 = 2/18$\n    *   合效率 = $3/18 + 2/18 = 5/18$。\n    *   2 小时完成的工作量 = 合效率 $\\times$ 时间 = $(5/18) \\times 2 = 10/18 = 5/9$。\n\n5.  **计算剩余工作量：**\n    *   总工作量 = 1。\n    *   剩余工作量 = 总工作量 - 已完成工作量 = $1 - 5/9 = 4/9$。\n\n6.  **计算甲管完成剩余工作量所需的时间：**\n    *   甲管的工作效率 = $1/6$。\n    *   所需时间 = 剩余工作量 / 甲管效率 = $(4/9) / (1/6)$。\n    *   除以一个分数等于乘以它的倒数：$(4/9) \\times 6 = 24 / 9$。\n    *   化简分数：$24 / 9 = 8 / 3$ 小时。\n\n7.  **将结果转换为更易读的格式（可选但有帮助）：**\n    *   $8/3$ 小时 = $2 \\frac{2}{3}$ 小时 = 2 小时 40 分钟。\n\n8.  **组织最终答案：** 清晰地写下步骤，解释每一部分的计算过程，使读者能够轻松跟上推理过程。\n    *   步骤 1：定义总工作量并计算各管效率。\n    *   步骤 2：计算两管同时开的合效率。\n    *   步骤 3：计算前 2 小时完成的工作量。\n    *   步骤 4：计算剩余工作量。\n    *   步骤 5：计算甲管完成剩余工作量所需的时间。\n    *   结论：清晰地陈述最终答案。\n\n9.  **回顾与完善（自我纠错）：**\n    *   甲管效率：1/6。正确。\n    *   乙管效率：1/9。正确。\n    *   合效率：1/6 + 1/9 = 5/18。正确。\n    *   2 小时完成：10/18 = 5/9。正确。\n    *   剩余：4/9。正确。\n    *   甲管时间：(4/9) / (1/6) = 24/9 = 8/3。正确。\n    *   逻辑完全合理。解释很清晰。准备输出。"
+  },
+  {
+   "id": "prefix_def",
+   "ok": true,
+   "ttf_s": 0.568,
+   "first_content_s": 0.568,
+   "total_s": 2.785,
+   "finish": "stop",
+   "usage": {
+    "prompt_tokens": 30,
+    "total_tokens": 104,
+    "completion_tokens": 74,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "created_cache_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    },
+    "time_per_output_token_ms": 30.33,
+    "tokens_per_second": 32.97,
+    "time_to_first_token_ms": 550
+   },
+   "content": "前缀缓存是一种优化技术，它通过存储和复用提示词（Prompt）中相同开头部分的计算结果，来避免大语言模型进行重复处理。当多个请求共享一段相同的文本前缀时，系统可以直接调用已缓存的键值（KV）状态，而无需重新计算这部分内容。这种方法能显著降低推理延迟、节省计算资源并大幅降低服务成本。",
+   "reasoning": ""
+  },
+  {
+   "id": "json",
+   "ok": true,
+   "ttf_s": 0.57,
+   "first_content_s": 0.57,
+   "total_s": 1.244,
+   "finish": "stop",
+   "usage": {
+    "prompt_tokens": 46,
+    "total_tokens": 69,
+    "completion_tokens": 23,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "created_cache_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    },
+    "tokens_per_second": 32.74,
+    "time_to_first_token_ms": 552,
+    "time_per_output_token_ms": 30.55
+   },
+   "content": "{\"answer\": 4, \"reason\": \"根据基本算术运算，2加2等于4。\"}",
+   "reasoning": ""
+  },
+  {
+   "id": "code",
+   "ok": true,
+   "ttf_s": 0.556,
+   "first_content_s": 0.556,
+   "total_s": 1.769,
+   "finish": "stop",
+   "usage": {
+    "prompt_tokens": 36,
+    "total_tokens": 77,
+    "completion_tokens": 41,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "created_cache_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    },
+    "tokens_per_second": 33.06,
+    "time_to_first_token_ms": 546,
+    "time_per_output_token_ms": 30.25
+   },
+   "content": "```python\ndef is_palindrome(s):\n    s = ''.join(filter(str.isalnum, s)).lower()\n    return s == s[::-1]\n```",
+   "reasoning": ""
+  }
+ ],
+ "long_official_30k": {
+  "prompt_tokens": 30521,
+  "completion_tokens": 7,
+  "ttf_s": 2.12,
+  "total_s": 2.39,
+  "needle": "831427",
+  "depth": 0.5,
+  "contains_needle": true,
+  "content": "831427"
+ },
+ "long_ours_30k": {
+  "prompt_tokens": 30521,
+  "completion_tokens": 7,
+  "ttf_s": 4.15,
+  "total_s": 4.32,
+  "needle": "831427",
+  "depth": 0.5,
+  "contains_needle": true,
+  "content": "831427"
+ },
+ "long_official_1m": {
+  "prompt_tokens": 1022769,
+  "completion_tokens": 7,
+  "ttf_s": 58.13,
+  "total_s": 58.5,
+  "needle": "831427",
+  "depth": 0.5,
+  "contains_needle": true,
+  "content": "831427"
+ },
+ "long_ours_1m": {
+  "prompt_tokens": 1022769,
+  "completion_tokens": 7,
+  "ttf_s": 115.05,
+  "total_s": 115.16,
+  "needle": "831427",
+  "depth": 0.5,
+  "contains_needle": true,
+  "content": "831427"
+ },
+ "image_official": {
+  "ok": true,
+  "elapsed": 0.87,
+  "usage": {
+   "completion_tokens": 23,
+   "prompt_tokens": 88,
+   "total_tokens": 111,
+   "completion_tokens_details": {
+    "reasoning_tokens": 0
+   },
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   },
+   "cost": 0.0,
+   "cost_details": {
+    "upstream_inference_cost": 0.0,
+    "upstream_inference_prompt_cost": 0.0,
+    "upstream_inference_completions_cost": 0.0
+   }
+  },
+  "content": "A red square background with a white square centered inside it, and a blue circle centered within the white square.",
+  "reasoning": null
+ },
+ "image_ours": {
+  "ok": true,
+  "elapsed": 1.48,
+  "usage": {
+   "prompt_tokens": 88,
+   "total_tokens": 111,
+   "completion_tokens": 23,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "created_cache_tokens": 0,
+    "multimodal_tokens": {
+     "image": 49
+    }
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0
+   }
+  },
+  "content": "A red square background with a white square centered inside it, and a blue circle centered within the white square.",
+  "reasoning": null
+ },
+ "official_context_limit_probe": {
+  "prompt_tokens": 1053393,
+  "limit": 1048576,
+  "response": "The input (1053393 tokens) is longer than the model's context length (1048576 tokens)."
+ }
+}
