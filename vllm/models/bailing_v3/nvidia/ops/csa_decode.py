@@ -5,6 +5,10 @@
 import torch
 
 from vllm.triton_utils import tl, triton
+from vllm.v1.attention.ops.fp8_sm80 import (
+    _decode_fp8_lut,
+    get_e4m3fn_bf16_lut,
+)
 
 
 @triton.jit
@@ -248,6 +252,7 @@ def _score_paged_keys(
     table,
     keys,
     scales,
+    fp8_lut,
     out,
     query_s0: tl.constexpr,
     query_s1: tl.constexpr,
@@ -291,7 +296,7 @@ def _score_paged_keys(
             + heads[:, None] * query_s1
             + dim[None, :] * query_s2,
             heads[:, None] < H,
-            other=0.0,
+            other=0,
         )
         k = tl.load(
             keys
@@ -299,12 +304,16 @@ def _score_paged_keys(
             + (blocks % S)[:, None] * key_s1
             + dim[None, :],
             mask[:, None],
-            other=0.0,
+            other=0,
         )
         scale_ptr = scales + pages * scale_s0 + (blocks % S) * scale_s1
         # Every finite E4M3 input is exactly representable in BF16.
         dots = tl.dot(
-            q.to(tl.bfloat16), tl.trans(k.to(tl.bfloat16)), out_dtype=tl.float32
+            _decode_fp8_lut(q, USE_FNUZ=False, lut_ptr=fp8_lut).to(tl.bfloat16),
+            tl.trans(
+                _decode_fp8_lut(k, USE_FNUZ=False, lut_ptr=fp8_lut).to(tl.bfloat16)
+            ),
+            out_dtype=tl.float32,
         )
         gate = tl.load(
             weights + row * weight_s0 + heads * weight_s1, heads < H, other=0
@@ -379,7 +388,11 @@ def score_decode_keys(
     skip_up_to=0,
 ):
     count, heads, dim = query.shape
-    keys = cache[..., :dim].view(torch.float8_e4m3fn)
+    # SM80 Triton cannot use the fp8e4nv dtype; decode the raw query and cache
+    # bytes through the e4m3fn lookup table instead.
+    query = query.view(torch.uint8)
+    keys = cache[..., :dim].view(torch.uint8)
+    fp8_lut = get_e4m3fn_bf16_lut(query.device)
     scales = cache[..., dim : dim + 4].view(torch.float32)
     scores = torch.empty((count, max_blocks), dtype=torch.float32, device=query.device)
     tile = 64
@@ -392,6 +405,7 @@ def score_decode_keys(
         compressed.block_table,
         keys,
         scales,
+        fp8_lut,
         scores,
         *query.stride(),
         *weights.stride(),

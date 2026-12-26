@@ -13,7 +13,6 @@ from vllm.compilation.breakable_cudagraph import eager_break_during_capture
 from vllm.config import (
     CacheConfig,
     ModelConfig,
-    VllmConfig,
     get_current_vllm_config,
 )
 from vllm.distributed import get_tensor_model_parallel_world_size

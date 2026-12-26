@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, ClassVar
 import torch
 
 from vllm.utils.platform_utils import num_compute_units
-from vllm.v1.kv_cache_interface import is_quantized_kv_cache
 from vllm.v1.attention.backend import (
     AttentionCGSupport,
     AttentionLayer,
@@ -27,6 +26,7 @@ from vllm.v1.attention.ops.triton_mla_sparse_kernel import (
     KV_SPLITS_CANDIDATES,
     triton_mla_sparse_attention,
 )
+from vllm.v1.kv_cache_interface import is_quantized_kv_cache
 
 if TYPE_CHECKING:
     from vllm.config.cache import CacheDType
