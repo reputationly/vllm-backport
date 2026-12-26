@@ -793,10 +793,17 @@ class ChatCompletionRequest(OpenAIBaseModel):
         # chat templates require explicit opt-in (e.g., Gemma4 defaults
         # enable_thinking to false). For templates that don't declare the
         # variable, resolve_chat_template_kwargs filters it out harmlessly.
-        user_kwargs = self.chat_template_kwargs or {}
+        user_kwargs = dict(self.chat_template_kwargs or {})
+        # Some OpenAI-compatible endpoints (e.g. Ant Ling) expose the
+        # thinking switch as a top-level boolean. Treat it as a template
+        # kwarg unless the caller explicitly set the kwarg itself.
+        if "enable_thinking" not in user_kwargs:
+            top_level_enable_thinking = (self.model_extra or {}).get("enable_thinking")
+            if isinstance(top_level_enable_thinking, bool):
+                user_kwargs["enable_thinking"] = top_level_enable_thinking
         if reasoning_effort is not None and "enable_thinking" not in user_kwargs:
             extra_kwargs["enable_thinking"] = reasoning_effort != "none"
-        return merge_kwargs(self.chat_template_kwargs, extra_kwargs)
+        return merge_kwargs(user_kwargs, extra_kwargs)
 
     def build_tok_params(self, model_config: ModelConfig) -> TokenizeParams:
         if self.max_completion_tokens is not None:

@@ -98,6 +98,19 @@ class TestChatCompletionReasoningEffort:
         params = request.build_chat_params(None, "auto", {"medium": "low"})
         assert params.chat_template_kwargs["reasoning_effort"] == "medium"
 
+    def test_top_level_enable_thinking_is_forwarded_to_template(self):
+        request = _build_chat_request(enable_thinking=False)
+        params = request.build_chat_params(None, "auto")
+        assert params.chat_template_kwargs["enable_thinking"] is False
+
+    def test_chat_template_kwargs_override_top_level_enable_thinking(self):
+        request = _build_chat_request(
+            enable_thinking=True,
+            chat_template_kwargs={"enable_thinking": False},
+        )
+        params = request.build_chat_params(None, "auto")
+        assert params.chat_template_kwargs["enable_thinking"] is False
+
 
 class TestResponsesReasoningEffort:
     """Responses API: reasoning.effort -> enable_thinking."""

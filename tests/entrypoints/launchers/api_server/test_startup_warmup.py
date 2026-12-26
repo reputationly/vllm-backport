@@ -38,5 +38,8 @@ def test_startup_warmup_prefills_the_configured_prompt(monkeypatch):
 
     [(prompt, params, request_id)] = client.requests
     assert len(prompt["prompt_token_ids"]) == 1024
-    assert isinstance(params, SamplingParams) and params.max_tokens == 1
+    assert isinstance(params, SamplingParams)
+    assert params.max_tokens > 1
+    assert params.ignore_eos
+    assert params.skip_reading_prefix_cache
     assert request_id == "startup-warmup"

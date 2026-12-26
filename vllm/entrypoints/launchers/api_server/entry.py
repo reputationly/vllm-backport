@@ -136,7 +136,11 @@ async def startup_warmup(engine_client: EngineClient) -> None:
     try:
         async for _ in engine_client.generate(
             {"prompt_token_ids": ids},
-            SamplingParams(max_tokens=1),
+            SamplingParams(
+                max_tokens=2,
+                ignore_eos=True,
+                skip_reading_prefix_cache=True,
+            ),
             request_id="startup-warmup",
         ):
             pass
