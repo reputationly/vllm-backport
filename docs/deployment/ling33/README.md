@@ -457,3 +457,7 @@ PP5 **139 MiB**。此前写的 657 MiB 是 `total - used` 的错算（漏了约 
 7. **非阻塞 review 遗留**：SM80 prefill 的 `top_k_per_row_prefill` 不保证旧 fallback 的完全并列
    score tie order（随机合成 237,502 blocks 对拍与生产 1M needle 均未见差异，但并列为退化输入）；
    仓库 CI 仍没有 A100 runner，新 SM80 对拍测试在 CPU CI 会 skip。
+
+
+第二轮 review 的推送、新镜像、配置应用和 A100 验收结果见
+[review-r2-rollout-20261227.md](review-r2-rollout-20261227.md)。

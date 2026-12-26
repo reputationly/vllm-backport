@@ -10,8 +10,7 @@
   `crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com/reputationly/vllm-backport:arm64-sm80-v035-20261226-1515-6fddb83e`
   ；digest `sha256:6bb150a6452b2ac67bd49b0b5e2ce304fc8db106cef163dc9d10e921e609131e`。
 - 72/72 可达 llm 节点 `docker pull` 校验得到同一 digest。
-- 新 backend version：`v035-20261226-1515-custom` 的完整名称为
-  `v035-ling33-20261226-1515-custom`，挂在 vLLM backends 1/20/21 上。
+- 新 backend version：`v035-ling33-20261226-1515-custom`，挂在 vLLM backends 1/20/21 上。
 - 代码仍为 f561 的内容 + 1 MiB 预算 A100 测试 + 文档；**没有** 128 MiB 代码封顶
   （review 后已撤回），内存只靠 env；重建镜像只为带上 `b2cc509c1a` 的 DeepSeek
   V3.2 FP8 guard。
