@@ -1,0 +1,22 @@
+[
+ {
+  "prompt_tokens": 939094,
+  "completion_tokens": 7,
+  "ttf_s": 101.53,
+  "total_s": 101.66,
+  "needle": "719263",
+  "depth": 0.5,
+  "contains_needle": true,
+  "content": "719263"
+ },
+ {
+  "prompt_tokens": 939676,
+  "completion_tokens": 7,
+  "ttf_s": 104.49,
+  "total_s": 104.61,
+  "needle": "719263",
+  "depth": 0.1,
+  "contains_needle": true,
+  "content": "719263"
+ }
+]

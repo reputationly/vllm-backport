@@ -125,7 +125,8 @@ vllm serve /root/Models/Ling-3.3-flash \
 - 环境变量包含：`VLLM_HOST_IP`（各机 `enp131s0f0` IP）、`NCCL/GLOO_SOCKET_IFNAME=enp131s0f0`、
   `NCCL_IB_HCA=mlx5_0,mlx5_2`、`NCCL_IB_GID_INDEX=3`、`NCCL_ALGO=Ring`、`NCCL_PROTO=Simple`、
   `NCCL_CROSS_NIC=0`、`NCCL_IB_TIMEOUT=22`、`OMP_NUM_THREADS=8`、`VLLM_MAX_STOP_STRINGS=64` 等（完整见脚本）。
-- 不挂 Mooncake，不挂 `MOONCAKE_CONFIG_PATH`；`mooncake_client` 容器未动。
+- 首轮测试不挂 Mooncake，不挂 `MOONCAKE_CONFIG_PATH`；`mooncake_client` 容器未动。
+  生产上线后已补接共享池，见下面「Mooncake 共享池接入」。
 
 覆盖层重建（供复现）：
 
@@ -234,7 +235,7 @@ prefill 434.4 tok/s。**2026-12-26 晚优化后**（commit `ebe6307d61`，`evide
 | block size | 请求 128，因 mamba page 对齐自动变 1024 | 128 |
 | KV dtype | `auto`（MLA BF16 + CSA 压缩 cache FP8） | `nvfp4_ds_mla` |
 | KV / 容量 | 13.13 GiB / 2,028,984 tokens（1M 并发 1.93×） | 配置 nvfp4 + Mooncake；本表未列容量 |
-| KV connector | 无 | `MooncakeStoreConnector` + `cache_prefix` + `lookup_timeout_s=15` |
+| KV connector | 首轮测试无；上线后已补 | `MooncakeStoreConnector` + `cache_prefix` + `lookup_timeout_s=15` |
 | speculative decode | 无 | `dspark`, `num_speculative_tokens=5` |
 | CUDA graph | `FULL_DECODE_ONLY`，capture [1,2,4,8] | `FULL_DECODE_ONLY` + `decoder_replay_cudagraph_capture_sizes`（至 2048）+ `--swa-bounded-replay` |
 | prefill/indexer | `TRITON_MLA_SPARSE`；**CSA indexer 走 QSA 风格 Triton score + `top_k_per_row_prefill`** | DeepGEMM MQA prefill；`VLLM_MQA_PREFILL_GROUP=6`、`--long-prefill-token-threshold=2048` |
@@ -369,6 +370,37 @@ review 时补回了上游的 `tests/config_utils.py`，并新增
 
 生产 3/3 命中；现有模型未受影响：81 DS4.1 8/8、62 Qwen3.8 3/3、93 Qwen4 2/2、
 173 GLM-5.4 1/1 仍全部 ready。原始结果在 `evidence/prod_needle_1m.json`。
+
+### Mooncake 共享池接入
+
+首轮上线确认**没有**接 Mooncake；随后已给 model 176 补上共享池：
+
+- 加 `--kv-transfer-config={"kv_connector":"MooncakeStoreConnector","kv_role":"kv_both",`
+  `"kv_connector_extra_config":{"save_decode_cache":true,"cache_prefix":"ling33-20261226-v035",`
+  `"lookup_timeout_s":15},"kv_load_failure_policy":"recompute"}`。
+- 加 env `MOONCAKE_CONFIG_PATH=/root/Models/_gpustack/mooncake-ling33.json`、
+  `VLLM_MOONCAKE_LOAD_RECV_THREADS=16`。该 JSON 与 DS4.1/Qwen4/Qwen3.8 的配置相同，
+  共用 **同一个大 Mooncake master `10.0.0.218:50061`**（mode dummy、rdma、mlx5_0、
+  global_segment_size 64GB）；各模型用各自 `cache_prefix` 隔离，不复用别人的 key。
+- 重启后新实例 2594：head `newapi-A100-0038` (10.0.0.101:40053)，sub
+  `newapi-A100-0018`、`newapi-A100-0019`、`newapi-A100-0004`、`gpucheck-1-0004`、
+  `newapi-A100-0013`；route 115 -> model 176 仍为 `ready_targets=1`、`ready_replicas=1`。
+- 启动日志确认 connector 真正创建：`Creating v1 connector with name: MooncakeStoreConnector`、
+  `Mooncake store writes 8 objects per block ... ((0, 12),) (store_pp_size=None)`、
+  `Started 16 Mooncake KV-load receive thread(s)`。
+- 写入证据：startup warmup 后 `KV Transfer metrics` 为 `save_put_count=768`、
+  `save_put_total_keys=6144`、`save_put_total_bytes=10,150,871,040`、
+  `save_put_failed_keys=0`、`save_put_error_count=0`；26k 请求后再写 2.19GB，失败仍为 0。
+  因此已经连接到大池并实际写入。当前只有 1 个副本，没有隔离验证“清本地缓存后从大池命中”
+  （`/reset_prefix_cache` 在未开 `VLLM_SERVER_DEV_MODE` 时为 404；`External prefix cache hit rate`
+  仍是 0.0%），第二个副本上线时可直接验证跨副本命中。
+- **性能副作用**：接入后 1M cold TTF 从 77.3s 变为 **101.53s / 104.49s**（两次不同 salt），
+  26k 请求仍 3.85s。额外开销来自 external lookup / save 路径，本次尚未调
+  `lookup_async`、`lookup_timeout_s` 等参数；后续若以大池共享为主，需要在有多副本命中后
+  再权衡这 ~25s 的 cold miss 代价。原始结果在 `evidence/prod_mooncake_needle.json`。
+- GPUStack 缩 0 时旧子容器的 `ling-3.3-flash-19qal-f*` 没被清掉，继续占满了 5 个节点的
+  GPU，导致新副本起不来；手工逐台 `docker rm -f` 老容器后重启成功。后续缩容需检查
+  subordinate 容器是否残留。
 
 ## 限制与后续
 
