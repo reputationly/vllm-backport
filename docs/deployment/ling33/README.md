@@ -203,5 +203,7 @@ pytest tests/test_config.py -q -k breakable_cudagraph_platform_default
 4. **未重建正式镜像**：当前是 v035 镜像 + NFS overlay。生产化需要按 A100 SOP 把 overlay 变不可变 image，
    跑官方测试、压测、清理维护位。
 5. 未做 GSM8K/模型精度 eval；只做了小规模 smoke + 长上下文答案。
-6. 测试完收尾：停 6 个 `ling33-tp4pp6-r*` 容器；把 6 台 GPUStack worker 的 `maintenance` 从备份恢复；
-   测试期间把 `mooncake_client` 留在原样，没停。
+6. 测试完已收尾：6 个 `ling33-tp4pp6-r*` 容器已 `docker rm -f`；6 台 GPUStack worker 的
+   `maintenance` 已用备份恢复为 `enabled=false`，`state=ready`，labels 与备份一致；`nvidia-smi` 四张卡都回到
+   4 MiB used。`mooncake_client` 容器保持原样，没停。测试代码 overlay、Triton 缓存与 `m:/root/ling33_workers_backup_20261226-142638.json`
+   留在原处，方便复跑。
