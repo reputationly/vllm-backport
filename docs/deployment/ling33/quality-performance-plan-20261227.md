@@ -69,3 +69,15 @@
   `/root/Models/_gpustack/triton_seed_ling33_20261227_r3.tar`。下一次换节点重启可验证
   首条1M是否不再出现 `kda_gate_fwd_kernel` JIT。
 - 仍在等待官方 API key 才能跑质量评测的官方侧；本地题集/评分器可先行。
+
+## R2：warmup tail shape 已闭合
+
+- 把 `VLLM_STARTUP_WARMUP_TOKENS` 从 131072 改为 **131071**（只改配置，不重建镜像）。
+- 原因：131072 正好是 16 个 8192-token chunk，所有 chunk 的 T 都是 16 的倍数；真实 1M
+  请求的最后一个 chunk 长度不是16的倍数，Triton 对 T 的整除性单独特化，因此首条
+  1M 仍编译了一次 `kda_gate_fwd_kernel`。131071 = 15×8192 + 8191，可覆盖两种特化。
+- 实测：新实例2601，warmup 日志 `prefilling 131071 random tokens`，warmup后 JIT warning
+  计数为9；随后新 salt 1M（prompt 935,615，TTF103.25s，needle 407125 正确）计数
+  仍为9，**0 条新增 JIT**。warmup-cache 任务完成。
+- 该做法是配置层修复；任何 `VLLM_STARTUP_WARMUP_TOKENS` 恰为 `max_num_batched_tokens` 整数倍
+  的模型都有同一种尾块未覆盖可能，未来可考虑在代码里默认减1。
