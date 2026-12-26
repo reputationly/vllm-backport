@@ -305,27 +305,82 @@ prefill 434.4 tok/s。**2026-12-26 晚优化后**（commit `ebe6307d61`，`evide
 ### 单元测试（本地 CPU）
 
 ```
-pytest tests/models/bailing_v3/test_csa.py tests/models/bailing_v3/test_kda.py \
-       tests/model_executor/test_bailing_mrope.py -q
-# 20 passed, 25 skipped
-pytest tests/test_config.py -q -k breakable_cudagraph_platform_default
-# 19 passed
+pytest tests/models/bailing_v3 \
+       tests/model_executor/test_bailing_mrope.py \
+       tests/transformers_utils/test_bailing_moe_v3_vl_config.py -q
+# 30 passed, 29 skipped
 ```
 
-上游新增的 `tests/transformers_utils/test_bailing_moe_v3_vl_config.py` 依赖 `tests.config_utils`
-（v0.35 分支没有这个单测模块），没有作为通过项。
+review 时补回了上游的 `tests/config_utils.py`，并新增
+`tests/models/bailing_v3/test_csa_prefill_sm80.py`（SM80 prefill 与旧 fallback 的 CUDA 对拍），
+原先 collection error 的 config test 现在 10 passed。
+
+## 生产上线（2026-12-26）
+
+### 合入、review 修复与镜像
+
+- 合入的是 v0.35 主干 **`port/v0.35.0-a100`**（不是旧 `master`；旧 master 没有 v0.35 的
+  `vllm/models/bailing_v3`）。`1d9c0f28ce` -> `61360bb495` -> review 修复后的
+  **`9202146997`**，已 push 到 origin。
+- 两份独立 review 的阻塞项已修复：`MLAAttention` 对 `keeps_raw_kv_bytes`
+  跳过 fp8 view（`--kv-cache-dtype fp8` 在 SM80 之前会编译失败）；`TRITON_MLA_SPARSE`
+  只声称支持 bf16 输出；补回 `tests.config_utils`；新增 SM80 prefill 对拍测试。
+  新镜像/新容器的冷 Triton 编译约 13 分钟，然后 `Startup warmup finished in 188.8s`，第一次生产 1M
+  请求 TTF **77.29 s**（dev 首个请求 80.87 s、无 warmup 时 101.03 s）。
+- GitHub Actions `build-arm64-unified.yml` run **51940165424**（ref 为 trunk）成功：
+  immutable tag **`arm64-sm80-v035-20261226-1119-92021469`**，
+  digest **`sha256:1068dc0347364fc8e3ac704d953549f225790b0da630d996162f3f58246fd002`**，
+  commit `9202146997`。仓库：
+  `crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com/reputationly/vllm-backport`。
+- 编译扩展审计：该 diff 没有改动 csrc/cmake/rust，workflow 的 native-input guard 通过；
+  SM80 路径只需要 base 里已有的 `_C.top_k_per_row_prefill`（`_flashkda_C` 只有 SM90+
+  构建，A100 仍走 Triton KDA），没有新增缺失的 C++ 算子。`torch.cuda.get_arch_list()`
+  含 sm_80；六个 worker 日志无 Traceback / CUDA error / fp8e4nv-not-supported。
+- 镜像已预置到 **72/72 台 SSH 可达的 llm 节点**（含 68 台 ready，image ID
+  `sha256:1068dc0347...` 逐台核对）。唯一未预置的 `gpucheck-1-0011` 是已关机/SSH 不通的
+  maintenance 节点，GPUStack 不会调度到它。
+
+### GPUStack 配置与启动
+
+| 项 | 值 |
+|---|---|
+| backend version | `v035-ling33-20261226-custom`（加在 vLLM backend id 1/20/21） |
+| model / route | **176** `ling-3.3-flash` / **115** `ling-3.3-flash`（authed） |
+| replicas | **1**（6 节点 / 24 张 A100-40G；余 6 台空闲节点保留） |
+| 节点 | head `newapi-A100-0013` (10.0.0.69:40017)，sub `newapi-A100-0044`、`newapi-A100-0019`、`newapi-A100-0017`、`gpucheck-1-0004`、`newapi-A100-0051` |
+| TP / PP | `--tensor-parallel-size=4 --pipeline-parallel-size=6` |
+| 其他 args | max-model-len 1048576、max-num-batched-tokens 8192、max-num-seqs 8、gpu-mem 0.92、block-size 128、`--disable-extensible-kv-cache`、`--moe-backend=marlin`、`--compilation-config '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY"}'`、ling3 parsers |
+| env | `VLLM_STARTUP_WARMUP_TOKENS=131072`、`VLLM_USE_BREAKABLE_CUDAGRAPH=0`、`VLLM_MAX_STOP_STRINGS=64`、`OMP_NUM_THREADS=8`、`NCCL_ALGO=Ring`、`NCCL_TIMEOUT=3600` 等（未写死 `NCCL_IB_HCA/GID`） |
+
+实例 loading 537.9 s（NFS 冷读），KV cache **2,028,984 tokens (1.93x 1M)**，graph capture 8 s。
+`VLLM_STARTUP_WARMUP_TOKENS=131072` 首次启动时把 Triton JIT（包括新 `_csa_mqa_prefill_kernel`）
+吸收在端口打开前，完成后 GPUStack `ready_replicas=1`；`/v1/models` 里已出现 `ling-3.3-flash`。
+网关 `http://10.0.0.203/v1` 的普通 chat smoke 返回 `content="2"`、`reasoning="1+1=2"`。
+
+### 生产 1M needle（经 GPUStack 网关）
+
+新随机暗号（不沿用 dev 的 482713），`enable_thinking=false`、`temperature=0`、`max_tokens=64`：
+
+| 深度 | prompt tokens | 回答 | TTF | total |
+|---:|---:|---|---:|---:|
+| 50% | 949,542 | **719263** | 77.29 s | 77.40 s |
+| 10% | 949,550 | **719263** | 77.36 s | 77.46 s |
+| 90% | 949,917 | **719263** | 77.36 s | 77.47 s |
+
+生产 3/3 命中；现有模型未受影响：81 DS4.1 8/8、62 Qwen3.8 3/3、93 Qwen4 2/2、
+173 GLM-5.4 1/1 仍全部 ready。原始结果在 `evidence/prod_needle_1m.json`。
 
 ## 限制与后续
 
 1. **1M 冷请求优化后可用**：954,411-token 冷请求 TTF 77.74 s、prefill 12,276.5 tok/s，
    比优化前（2,197.2 s / 434.4）快 28.26×；对 DS4.1 同规模 73.9 s 差约 5.2%，对 12-07 最新
-   ~20K tok/s 记录仍约 1.63×。新进程第一个请求仍有 ~23 s Triton JIT（101.03 s），可用 DS4.1 的
-   `VLLM_STARTUP_WARMUP_TOKENS=131072` 预热吸收（本次未启用）。1M needle（10%/50%/90% 深度）3/3 命中；
-   26,039-token 稀疏路径答案同样正确。视频/多图/tool calling 未做实际请求。
+   ~20K tok/s 记录仍约 1.63×。生产已启用 `VLLM_STARTUP_WARMUP_TOKENS=131072`
+   （188.8 s）吸收新进程的 ~23 s Triton JIT；随后三次生产 1M needle 均 TTF 77.3 s 左右并全部命中。
+   26,039-token 稀疏路径答案同样正确；视频/多图/tool calling 未做生产实际请求。
 2. **只验证了 text + 单图**；视频/多图/Tool calling 的实际请求没跑（parser 配置已启用）。
 3. **DSpark 未验证**（缺 draft 权重）；无 MTP 权重，未使用 spec decode。
-4. **未重建正式镜像**：当前是 v035 镜像 + NFS overlay。生产化需要按 A100 SOP 把 overlay 变不可变 image，
-   跑官方测试、压测、清理维护位。
+4. **已用正式镜像上线 1 副本**：不可变镜像见上节，不再是 NFS overlay。还有 6 台空闲 llm 节点
+   （镜像已预置）未分配；未做 30 分钟压测/客户负载，按需再扩副本前先压测。
 5. 未做 GSM8K/模型精度 eval；只做了小规模 smoke + 长上下文答案。
 6. 多轮测试（32k/基本 smoke、优化前 1M、优化后 1M、进一步优化与 needle）完后都已收尾：6 个 `ling33-tp4pp6-r*` 容器已
    `docker rm -f`；6 台 GPUStack worker 的 `maintenance` 已用各自测试前备份恢复为 `enabled=false`，

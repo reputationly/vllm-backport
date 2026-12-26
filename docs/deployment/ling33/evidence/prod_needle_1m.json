@@ -1,0 +1,32 @@
+[
+ {
+  "prompt_tokens": 949542,
+  "completion_tokens": 7,
+  "ttf_s": 77.29,
+  "total_s": 77.4,
+  "needle": "719263",
+  "depth": 0.5,
+  "contains_needle": true,
+  "content": "719263"
+ },
+ {
+  "prompt_tokens": 949550,
+  "completion_tokens": 7,
+  "ttf_s": 77.36,
+  "total_s": 77.46,
+  "needle": "719263",
+  "depth": 0.1,
+  "contains_needle": true,
+  "content": "719263"
+ },
+ {
+  "prompt_tokens": 949917,
+  "completion_tokens": 7,
+  "ttf_s": 77.36,
+  "total_s": 77.47,
+  "needle": "719263",
+  "depth": 0.9,
+  "contains_needle": true,
+  "content": "719263"
+ }
+]
