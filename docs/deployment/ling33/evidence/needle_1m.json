@@ -1,0 +1,40 @@
+{
+ "model": "ling-3.3-flash",
+ "date": "2026-12-26",
+ "config": "6 nodes x 4 A100-PCIE-40GB, TP4 x PP6, max-model-len=1048576, max-num-batched-tokens=8192",
+ "test": "one needle inserted at a depth fraction of the ~955k-token Chinese backdrop; question asks for the 6-digit secret; enable_thinking=false; max_tokens=64; temperature=0",
+ "secret": "482713",
+ "results": [
+  {
+   "depth_fraction": 0.5,
+   "salt": "form-needle50",
+   "prompt_tokens": 954775,
+   "completion_tokens": 7,
+   "ttf_s": 80.87,
+   "total_s": 81.16,
+   "answer": "482713",
+   "contains_needle": true,
+   "note": "first request after server start; Triton JIT mostly warm from earlier runs"
+  },
+  {
+   "depth_fraction": 0.1,
+   "salt": "form-needle10",
+   "prompt_tokens": 954980,
+   "completion_tokens": 7,
+   "ttf_s": 77.66,
+   "total_s": 77.81,
+   "answer": "482713",
+   "contains_needle": true
+  },
+  {
+   "depth_fraction": 0.9,
+   "salt": "form-needle90",
+   "prompt_tokens": 955358,
+   "completion_tokens": 7,
+   "ttf_s": 77.69,
+   "total_s": 77.83,
+   "answer": "482713",
+   "contains_needle": true
+  }
+ ]
+}

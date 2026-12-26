@@ -55,7 +55,7 @@ crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com/reputationly/vllm-bac
 
 ## 代码改动
 
-基线 `port/v0.35.0-a100` @ `1d9c0f28ce`，5 个代码提交：
+基线 `port/v0.35.0-a100` @ `1d9c0f28ce`，6 个代码提交：
 
 | commit | 内容 |
 |---|---|
@@ -64,6 +64,7 @@ crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com/reputationly/vllm-bac
 | `043ff33bcd` | **A100/v0.35 兼容层**：移植旧 A100 线的 `TRITON_MLA_SPARSE` 后端 + Triton sparse MLA kernel + `fp8_sm80` LUT；新增 backend enum 与 CUDA MLA backend 优先级；补 `GDNAttentionMetadata.convolve_decodes_separately` 默认字段；去掉 v0.35 没有的 `create_conv_temporal_state_spec()` KDA kv-cache override |
 | `1ea792bddb` | **SM80 CSA indexer 修复**：`_score_paged_keys` 的 query/key FP8 用 `fp8_sm80` e4m3→bf16 LUT 解码，避开 A100 Triton 不支持 `fp8e4nv` 类型的问题；ruff 修复 |
 | `ebe6307d61` | **SM80 1M prefill 优化**：新增 `csa_prefill_sm80.py`（QSA 风格 Triton BF16 score kernel + DS4.1 的 `top_k_per_row_prefill`），`LingCSAIndexer._forward_eager` 在 A100 走该路径；1M 冷 TTF 2197.2 → 77.74 s |
+| `2bd45d32d7` | **prefill host-sync 清理**：CSA wrapper 去掉 `int(visible[-1])` 同步；KDA `chunk_kda` 传入 GDN metadata 已由 CPU 预计算的 `chunk_indices`，避免每层 `prepare_chunk_indices().tolist()`；1M TTF 无可测变化（77.71 s），保留 |
 
 关键点：
 
@@ -217,7 +218,7 @@ prefill 434.4 tok/s。**2026-12-26 晚优化后**（commit `ebe6307d61`，`evide
   不是今天同一时段的 A/B 复测。
 - 两个请求完成后 `vllm:prompt_tokens_total=1,908,828`、`generation_tokens_total=64`、
   `prefix_cache_hits_total=0`；服务接着正确回答 26,039-token 的 `4`（耗时 3.93 s，优化前同一测试 8.35 s）
-  和简单聊天 `1+1=2`。1M 长度本身没有做 needle 测试。
+  和简单聊天 `1+1=2`。1M 长度 needle 测试 3/3 命中，见下节。
 
 #### 配置差距（当前 GPUStack 查到的 DS4.1 配置）
 
@@ -265,7 +266,42 @@ prefill 434.4 tok/s。**2026-12-26 晚优化后**（commit `ebe6307d61`，`evide
 - 等价性：在 blocks=1008 和 **237,502**（约 1M prompt 的实际块数）的合成 A100 测试中，
   新路径输出与原 fallback **逐 token 完全一致（ndiff=0）**；dense 边界 2047/2048/2050 也一致。
 
-### 单元测试（本地 CPU）
+### 进一步优化尝试与 1M needle
+
+为判断 77.7 s 还有多少空间，在 1M 冷请求期间对 6 个 PP stage 做了 95 秒 py-spy 采样，
+并用 nvidia-smi 每秒记录每张卡利用率。6 个节点在 TTF 窗口的 4 卡平均 GPU 利用率约 **99.4–100%**，
+说明当前 77.7 s 不是 PP 空泡或调度 idle。主要忙栈是 KDA prefill 的
+`chunk_kda_fwd -> prepare_chunk_indices`（`.tolist()` host sync）和新的
+`csa_prefill_indices_sm80`。
+
+- 尝试 A（保留，`2bd45d32d7`）：去掉 CSA wrapper 的 `int(visible[-1])` host sync；
+  让 Ling KDA 用 GDN metadata 已经由 CPU 预计算的 `m.chunk_indices` 传给 `chunk_kda`
+  （省掉每层每块的 `prepare_chunk_indices().tolist()`）。1M 冷 TTF 77.71 s（原 77.74 s，噪声内），
+  26k 3.70 s（原 3.93 s）。消除了 63×117 次 KDA 和 9×117 次 CSA 的 GPU→CPU 同步，保留。
+- 尝试 B（回退）：`--max-num-batched-tokens 8192 -> 16384`。第二个冷请求 TTF 80.10 s（慢约 3%），
+  且 KV 容量从 2,028,984 降到 1,412,469 tokens（1M 并发 1.93→1.35×）。回退到 8192。
+- 尝试 C（失败，回退）：按 DS4.1 的 **TP8×PP3**（24 层/stage、同 24 卡）重新起服务。
+  每卡模型权重加载到 32.69 GiB（TP4 时 20.67 GiB），PP2 在 `MarlinExperts` 的
+  `gptq_marlin_repack` 阶段 OOM（CUDA 39.48/39.49 GiB）。要先重排 PP 层/EP/内存才能谈，
+  当前 24 卡上不可直接落地，已回退 TP4×PP6。
+- 当前最优仍是 **77.7 s**（best 77.66 s，方差约 ±0.1 s）；要继续明显下降需要 kernel 级工作
+  （KDA Triton prefill、MoE/linear 等）。仓库的 FlashKDA C extension 只编译 SM90/SM100/SM120，
+  A100 没有可用二进制，当前 KDA 只能走 Triton。
+
+#### 1M needle 测试
+
+在 ~955k-token 的中文背景中插入唯一 needle（“秘密暗号是 482713”），末尾要求“只回答6位数字”；
+`enable_thinking=false`、`temperature=0`、`max_tokens=64`。分别测试 10% / 50% / 90% 深度，
+均用不同 salt 使内容独立：
+
+| needle 深度 | prompt tokens | 回答 | TTF |
+|---:|---:|---|---:|
+| 10% | 954,980 | **482713** | 77.66 s |
+| 50% | 954,775 | **482713** | 80.87 s（该轮服务首个请求） |
+| 90% | 955,358 | **482713** | 77.69 s |
+
+**3/3 命中**，答案完整无多余内容；原始结果在 `evidence/needle_1m.json`。
+
 ### 单元测试（本地 CPU）
 
 ```
@@ -284,16 +320,17 @@ pytest tests/test_config.py -q -k breakable_cudagraph_platform_default
 1. **1M 冷请求优化后可用**：954,411-token 冷请求 TTF 77.74 s、prefill 12,276.5 tok/s，
    比优化前（2,197.2 s / 434.4）快 28.26×；对 DS4.1 同规模 73.9 s 差约 5.2%，对 12-07 最新
    ~20K tok/s 记录仍约 1.63×。新进程第一个请求仍有 ~23 s Triton JIT（101.03 s），可用 DS4.1 的
-   `VLLM_STARTUP_WARMUP_TOKENS=131072` 预热吸收（本次未启用）。1M 级别没有做 needle 验证；
-   26,039-token 稀疏路径已核对正确答案 4。视频/多图/tool calling 未做实际请求。
+   `VLLM_STARTUP_WARMUP_TOKENS=131072` 预热吸收（本次未启用）。1M needle（10%/50%/90% 深度）3/3 命中；
+   26,039-token 稀疏路径答案同样正确。视频/多图/tool calling 未做实际请求。
 2. **只验证了 text + 单图**；视频/多图/Tool calling 的实际请求没跑（parser 配置已启用）。
 3. **DSpark 未验证**（缺 draft 权重）；无 MTP 权重，未使用 spec decode。
 4. **未重建正式镜像**：当前是 v035 镜像 + NFS overlay。生产化需要按 A100 SOP 把 overlay 变不可变 image，
    跑官方测试、压测、清理维护位。
 5. 未做 GSM8K/模型精度 eval；只做了小规模 smoke + 长上下文答案。
-6. 三轮测试（32k/基本 smoke、优化前 1M、优化后 1M）完后都已收尾：6 个 `ling33-tp4pp6-r*` 容器已
+6. 多轮测试（32k/基本 smoke、优化前 1M、优化后 1M、进一步优化与 needle）完后都已收尾：6 个 `ling33-tp4pp6-r*` 容器已
    `docker rm -f`；6 台 GPUStack worker 的 `maintenance` 已用各自测试前备份恢复为 `enabled=false`，
    `state=ready`；`nvidia-smi` 四张卡都回到 4 MiB used。`mooncake_client` 容器保持原样，没停。
    测试代码 overlay、Triton 缓存，以及 `m:/root/ling33_workers_backup_20261226-142638.json`、
-   `m:/root/ling33_workers_backup_1m_20261226.json`、`m:/root/ling33_workers_backup_opt_20261226.json`
+   `m:/root/ling33_workers_backup_1m_20261226.json`、`m:/root/ling33_workers_backup_opt_20261226.json`、
+   `m:/root/ling33_workers_backup_opt2_20261226.json`
    都留在原处，方便复跑。优化后各 rank 日志在节点 `/root/ling33_test/logs/optimized_1m_r*.log`。
