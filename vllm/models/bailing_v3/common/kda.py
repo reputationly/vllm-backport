@@ -706,6 +706,9 @@ class BailingMoeV3KimiDeltaAttention(PluggableLayer, MambaBase):
                 cu_seqlens=loc,
                 checkpoint_state=checkpoint_state,
                 checkpoint_offsets=offsets,
+                chunk_indices=(
+                    m.chunk_indices if m.prefill_query_start_loc is loc else None
+                ),
             )
         if checkpoint is not None:
             self._checkpoint_exporter.export(

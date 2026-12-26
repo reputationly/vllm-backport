@@ -130,7 +130,7 @@ def csa_prefill_indices_sm80(
     )
     complete = visible // ratio
     token_width = budget + ratio - 1
-    if int(visible[-1]) // ratio <= budget // ratio:
+    if (prefix + rows) // ratio <= budget // ratio:
         out[:, :token_width].copy_(csa_dense_indices(visible, token_width))
         return
 
