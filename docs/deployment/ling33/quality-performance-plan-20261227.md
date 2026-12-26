@@ -1,0 +1,61 @@
+# Ling 3.3 A100 质量/性能验证计划（2026-12-27）
+
+目标：把1M性能、质量、复现性和DSpark的下一步拆成可验收动作，未通过前不加第二副本。
+
+## P0：1M / Mooncake
+
+- **已完成（有效配置）**：retention 32768改成真实
+  `--prefix-cache-retention-interval=32768`；startup warmup跳过 prefix read并跑到
+  `max_tokens=2`；顶层 `enable_thinking` 映射进模板。
+- **已做 A/B（save_decode_cache=false，Mooncake 保留）**：
+  - 只改 `kv_connector_extra_config.save_decode_cache: true -> false`，其他配置不变，
+    重启后发新 salt 1M。
+  - 结果：prompt 931,218，TTF 101.13s，needle 正确；把修前真值的 948,765/103.13s
+    按长度折算到931,218为约101.2s，差异<0.1%。
+  - PP5 `memory.free` 前后均2449 MiB。
+  - 结论：**save_decode_cache=false 没有可见收益**，已恢复 `true`，当前实例2599 ready。
+- **剩余**：warmup后第一条真实1M仍触发一次 `kda_gate_fwd_kernel` JIT；第二条没有。
+  下一项是找到该 shape 的触发长度并补warmup，或确认代价可接受；若要继续压1M，再测试
+  在 save_decode_cache=false 基础上把 retention 也恢复0，不再直接动 Mooncake 连接。
+
+## P1：同一套题测官方 vs 自建
+
+- 数据集：
+  - GSM8K：本地 `gsm8k-test.arrow` 有1,319题；先固定随机100题，评分用最终数值答案。
+  - IFEval：从 google-research/instruction_following_eval 的 `input_data.jsonl`取固定子集，
+    复用其指令判定器；first pass先50题，确认 evaluator 后再扩。
+  - 工具调用：自建一套（例如10-20题）不依赖外部 API 的函数/JSON schema 题。
+- 约定：同一份 system/user 文本、`temperature=0`；thinking 开和关各跑一组，**明确记录
+  thinking 字段**，不能把 thinking 内容当答案长度。每题至少3次（由于自建
+  temperature=0仍会变），报均值/范围、题级通过率和工具调用合法率。
+- 需要用户提供可用的官方 Ant Ling API key；当前机器没有留存可用 key，官方侧暂缺，
+  先把本地题集/评分器跑通。
+
+## P1：temperature=0 复现性
+
+- 已有观测：首 token logprob 重复变化；`cache_salt` 置新不消失；seed=0无用。
+- 微基准已排除：4卡 NCCL allreduce，bf16/fp16/fp32 matmul，block-FP8 Marlin linear，
+  chunk_kda T30/512，sparse MLA T30/500，fused_topk，实际 e512/M30 MarlinExperts。
+  只在合成 e16/M>=128 的 MarlinExperts 看到漂移，和真实短prompt不匹配。
+- 下一动作：临时实例上抓一个短 prompt 的逐层 hidden/logits，找第一个发生差异的层；
+  没有定位前不得宣布已修复。
+
+## P2：DSpark
+
+- 下载官方 `Ling-3.3-flash-dspark` 权重，核对 license/大小/与主模型接口。
+- 先在测试实例验证 A100 兼容性、显存（约12.9GB）与 PP6 通信；需要把 PP5 的层移到
+  PP0 才能放得下，先离线计算/试配再动配置。
+- 目标：在关闭 thinking 的固定题上量TTF、decode tok/s和正确性；预期只按实测，不引用
+  GB300 的1.6x作为A100结论。
+
+## P2：第二副本
+
+- 门：P0通过（1M性能可接受、warmup问题闭环）、质量评测可接受、共享池写入量受控。
+- 通过前保持单副本；不先扩。
+
+## 当前状态
+
+- `ling33-a100` HEAD `66ea3b49cc`，origin 同步，未改第二副本。
+- 线上 model176 实例2599，`save_decode_cache=true`，retention32768，
+  warmup skip prefix，model ready=1。
+- 待用户给官方 key 后做官方侧质量题；其余可先本地/测试实例进行。
