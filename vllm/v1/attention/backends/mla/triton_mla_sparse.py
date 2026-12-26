@@ -208,6 +208,8 @@ class TritonMLASparseBackend(XPUMLASparseBackend):
     bf16). fp8_ds_mla / nvfp4 layouts stay unsupported here.
     """
 
+    # The SM80 kernel emits bf16; fp16 models must keep using another backend.
+    supported_dtypes: ClassVar[list[torch.dtype]] = [torch.bfloat16]
     supported_kv_cache_dtypes: ClassVar[list["CacheDType"]] = [
         "auto",
         "float16",

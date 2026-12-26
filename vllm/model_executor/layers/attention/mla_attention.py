@@ -1160,10 +1160,15 @@ class MLAAttention(nn.Module, AttentionLayerBase):
         k_c_normed = k_c_normed[:num_actual_toks, ...]
         k_pe = k_pe[:num_actual_toks, ...]
 
-        if fp8_attention and self.kv_cache_dtype not in (
-            # Opaque per-token byte formats stay as raw uint8
-            "fp8_ds_mla",
-            "nvfp4_ds_mla",
+        if (
+            fp8_attention
+            and self.kv_cache_dtype
+            not in (
+                # Opaque per-token byte formats stay as raw uint8
+                "fp8_ds_mla",
+                "nvfp4_ds_mla",
+            )
+            and not getattr(self.impl, "keeps_raw_kv_bytes", False)
         ):
             kv_cache = kv_cache.view(current_platform.fp8_dtype())
 
