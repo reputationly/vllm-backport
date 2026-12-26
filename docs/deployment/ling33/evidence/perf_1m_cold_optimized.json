@@ -1,0 +1,69 @@
+{
+ "model": "ling-3.3-flash",
+ "date": "2026-12-26",
+ "topology": "6 nodes x 4 A100-PCIE-40GB = 24 GPU, TP4 x PP6, max-model-len=1048576",
+ "change": "SM80 Ling CSA indexer prefill: QSA-style Triton score kernel + DSv4.1 top_k_per_row_prefill",
+ "benchmark": "bench_1m_ling.py; enable_thinking=false; MAX_TOKENS=32; single stream",
+ "before_optimization": {
+  "prompt_tokens": 954417,
+  "ttf_s": 2197.2,
+  "total_s": 2198.21,
+  "tpot_ms": 32.6,
+  "prefill_tps": 434.4
+ },
+ "after_optimization": {
+  "first_request_after_process_start": {
+   "salt": "form-compare",
+   "target_tokens_arg": 1058700,
+   "prompt_tokens": 954417,
+   "completion_tokens": 32,
+   "ttf_s": 101.03,
+   "total_s": 102.06,
+   "tpot_ms": 33.1,
+   "prefill_tps": 9446.6,
+   "prefix_cache_hits": 0,
+   "note": "Includes the one-off Triton JIT compilation of _csa_mqa_prefill_kernel and KDA kernels after process start."
+  },
+  "fresh_cold_request_warm_jit_cache": {
+   "salt": "form-compare2",
+   "target_tokens_arg": 1052110,
+   "prompt_tokens": 954411,
+   "completion_tokens": 32,
+   "ttf_s": 77.74,
+   "total_s": 78.64,
+   "tpot_ms": 28.9,
+   "prefill_tps": 12276.5,
+   "prefix_cache_hits": 0,
+   "note": "Fresh salt, zero prefix-cache hits, same prompt size; JIT cache warmed by the first request."
+  }
+ },
+ "after_request_metrics": {
+  "vllm:prompt_tokens_total": 1908828.0,
+  "vllm:generation_tokens_total": 64.0,
+  "vllm:prefix_cache_queries_total": 1908828.0,
+  "vllm:prefix_cache_hits_total": 0.0
+ },
+ "speedup_vs_before": {
+  "ttf": 28.26,
+  "prefill_tps": 28.26
+ },
+ "dsv41_reference": {
+  "same_size_954429_tokens_pp3_nvfp4_no_mooncake": {
+   "date": "2026-12-06",
+   "ttf_s": 73.9,
+   "prefill_tps": 12915,
+   "source": "docs/deployment/release-2026-12-03/dsv41-pp3-final.md:41"
+  },
+  "latest_rc5_record_888k_to_900k_cold": {
+   "date": "2026-12-07",
+   "ttf_s": "38-46",
+   "prefill_tps": "~20000",
+   "source": "docs/deployment/release-2026-12-03/rollout-2026-12-07.md:52"
+  }
+ },
+ "sanity_after_optimization": {
+  "26039_token_prompt_answer": "4",
+  "26039_token_prompt_elapsed_s": 3.93,
+  "simple_chat_1plus1": "2"
+ }
+}

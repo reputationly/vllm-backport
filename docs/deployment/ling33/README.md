@@ -14,9 +14,11 @@
 - 使用 **`FULL_DECODE_ONLY` CUDA graph** 后，单请求输出约 22–26 tok/s，c=4 约 73–80 tok/s。
   同样配置 `--enforce-eager` 时单请求只有 ~4.6 tok/s（见下）。
 - 真实权重文本、稀疏长上下文（26,039 prompt tokens）和图片输入均通过；详见「验证」。
-- **1M 冷请求已跑通但当前很慢**：954,417 prompt tokens 的 TTF 为 **2,197.2 s（36.6 min）**，
-  prefill 434.4 tok/s；同为 24 卡的 DSv4.1 954,429-token 冷请求 TTF 73.9 s（12,915 tok/s），
-  当前差距 **约 30×**。这不是配置开不出来，而是 A100 的 CSA prefill indexer 走的是慢 fallback。
+- **1M 冷请求优化后已接近 DSv4.1**：同为 24 卡、954k prompt tokens，优化前 TTF
+  **2,197.2 s / 434.4 tok/s**；优化后冷请求（JIT 已热、prefix cache 0 命中）
+  **77.74 s / 12,276.5 tok/s**，提升 **28.3×**。对比 DS4.1 同规模 73.9 s / 12,915 tok/s，
+  只差约 **5%**（12-07 最新记录的 ~20K tok/s 则仍比本次快约 1.6×）。
+  新进程首个请求会多 ~23 s Triton JIT（101.03 s），详见「1M 冷请求」。
 - 这是 **可运行的适配与测试结论**，尚未做生产级通用性评测（见「限制」）。
 
 ## 使用的 6 台节点
@@ -53,7 +55,7 @@ crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com/reputationly/vllm-bac
 
 ## 代码改动
 
-基线 `port/v0.35.0-a100` @ `1d9c0f28ce`，4 个代码提交：
+基线 `port/v0.35.0-a100` @ `1d9c0f28ce`，5 个代码提交：
 
 | commit | 内容 |
 |---|---|
@@ -61,6 +63,7 @@ crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com/reputationly/vllm-bac
 | `e811d651eb` | 移植上游 `14ba2347ad` **Ling 3.3 Flash CSA + MLA DSpark 支持**（含 `w_kc`/`w_vc`→`kv_b_proj` 合并、`layer_types`、1M context config） |
 | `043ff33bcd` | **A100/v0.35 兼容层**：移植旧 A100 线的 `TRITON_MLA_SPARSE` 后端 + Triton sparse MLA kernel + `fp8_sm80` LUT；新增 backend enum 与 CUDA MLA backend 优先级；补 `GDNAttentionMetadata.convolve_decodes_separately` 默认字段；去掉 v0.35 没有的 `create_conv_temporal_state_spec()` KDA kv-cache override |
 | `1ea792bddb` | **SM80 CSA indexer 修复**：`_score_paged_keys` 的 query/key FP8 用 `fp8_sm80` e4m3→bf16 LUT 解码，避开 A100 Triton 不支持 `fp8e4nv` 类型的问题；ruff 修复 |
+| `ebe6307d61` | **SM80 1M prefill 优化**：新增 `csa_prefill_sm80.py`（QSA 风格 Triton BF16 score kernel + DS4.1 的 `top_k_per_row_prefill`），`LingCSAIndexer._forward_eager` 在 A100 走该路径；1M 冷 TTF 2197.2 → 77.74 s |
 
 关键点：
 
@@ -150,7 +153,8 @@ tar xzf /root/Models/_ling33_test/vllm_src.tar.gz -C /root/ling33_test
 
 - `enable_thinking=true` 时 `--reasoning-parser ling3` 会把思考内容放到 `message.reasoning`，最终答案在 `content`；
   已核对 9.11 vs 9.9 返回 `9.9`。
-- **26,039 prompt tokens** 的长上下文（约 26k 重复英文 + 问题）返回 `4`；整次请求 8.35s。
+- **26,039 prompt tokens** 的长上下文（约 26k 重复英文 + 问题）返回 `4`；优化前整次请求
+  8.35s，优化后同一测试 3.93s。
   触发的是非 dense 的 CSA top-k 路径（`index_topk=2048`、`ratio=4`；阈值 ~2052 tokens）。
 - 文本 smoke 的中间输出中 `1+1`、9.9、前缀缓存解释、多步水池题都正常；思维链模式下未跑到 500 token 的最终答案就
   截断到 max_tokens，属于测试参数问题，不是模型错误。
@@ -187,31 +191,33 @@ Describe this image: what colors and shapes do you see?
 
 ### 1M 冷请求与 DeepSeek-V4.1-Flash 对比
 
-把 `--max-model-len` 改为 `1048576` 重新起服务，其余仍为上面的启动参数。启动日志：
+把 `--max-model-len` 改为 `1048576` 再启动，日志：
 `Available KV cache memory 13.13 GiB`、`GPU KV cache size 2,028,984 tokens`、
-`Maximum concurrency for 1,048,576 tokens per request: 1.93x`。
-因此 1M 的容量、长度限制和 API 都支持，但**当前 A100 的 prefill 性能不可用**。
+`Maximum concurrency for 1,048,576 tokens per request: 1.93x`。1M 的长度、容量和 API 都支持。
 
-用 `docs/deployment/ling33/bench_1m_ling.py`（DS4.1 的 `bench_1m.py` 加
-`enable_thinking=false` 再做首 token 字段兼容）发单流冷请求：`SALT=form-compare`、
-`TARGET_TOKENS=1058700`，按 Ling tokenizer 校准到 **954,417 prompt tokens**（与 DS4.1 记录的
-954,429 token 基本等长）。结果存 `evidence/perf_1m_cold.json`：
+**优化前**（`evidence/perf_1m_cold.json`）：954,417 prompt tokens 的冷请求 TTF **2,197.2 s**，
+prefill 434.4 tok/s。**2026-12-26 晚优化后**（commit `ebe6307d61`，`evidence/perf_1m_cold_optimized.json`）：
+同一台 6 节点服务、同一个 1M 配置，首请求（新进程、JIT 未热）用 `SALT=form-compare` 的
+954,417-token prompt 测得 TTF 101.03 s；紧接着换全新 salt 发第二个 954,411-token 冷请求
+（`prefix_cache_hits_total=0`，此时 JIT 缓存已热）得到下表结果：
 
-| 项 | Ling-3.3-flash（1M 配置） | DeepSeek-V4.1-Flash（同 6 节点、24 卡） |
-|---|---:|---:|
-| prompt tokens | **954,417** | 954,429 |
-| 冷 TTF | **2,197.2 s（36.6 min）** | **73.9 s**（12-06 PP3、同规模 prompt、nvfp4、无 Mooncake） |
-| prefill | **434.4 tok/s** | **12,915 tok/s** |
-| 总时间（含 32 输出 token） | 2,198.2 s | — |
-| 输出 TPOT | 32.6 ms | — |
-| `prefix_cache_hits_total` | 0（确认冷请求） | 冷请求 |
+| 项 | 优化前 | 优化后（JIT 已热，冷 prompt） | DS4.1 同规模 |
+|---|---:|---:|---:|
+| prompt tokens | 954,417 | 954,411 | 954,429 |
+| 冷 TTF | **2,197.2 s（36.6 min）** | **77.74 s** | **73.9 s** |
+| prefill | **434.4 tok/s** | **12,276.5 tok/s** | **12,915 tok/s** |
+| 总时间（含 32 输出 token） | 2,198.21 s | 78.64 s | — |
+| 输出 TPOT | 32.6 ms | 28.9 ms | — |
+| `prefix_cache_hits_total` | 0 | 0 | 冷请求 |
 
-- 同规模 TTF 差距 **约 29.7×**，prefill 吞吐约 **1/29.7**。
-- 12-07 升级复盘另外记录了 DS4.1 冷 ~888–900K token 到 **38–46 s / ~20K tok/s**（其中一例有
-  save 流量干扰为 64.1 s）。若按这个最新生产记录比，当前差距约 **46×**。
-  注意该数字是 12-07 文档记录，不是今天同一时段的 A/B 复测。
-- 请求完成后 `vllm:prompt_tokens_total=954417`、`generation_tokens_total=32`，服务仍能
-  正常回答 `1+1=2`。1M 级别没有做 needle 正确性测试；26,039-token 的稀疏路径答案已核对为 4。
+- **优化后相对优化前：TTF / prefill 改善 28.26×**。
+- 对 DS4.1 同规模 954,429-token 的 73.9 s / 12,915 tok/s：**TTF 只差约 5.2%，prefill 吞吐是它的 95.1%**。
+- 12-07 升级复盘另记录 DS4.1 冷 ~888–900K token 到 **38–46 s / ~20K tok/s**（一例受 save 流量干扰
+  为 64.1 s）。按这个最新生产记录，本次 12,276 tok/s 还差约 1.63×；该数字是 12-07 文档记录，
+  不是今天同一时段的 A/B 复测。
+- 两个请求完成后 `vllm:prompt_tokens_total=1,908,828`、`generation_tokens_total=64`、
+  `prefix_cache_hits_total=0`；服务接着正确回答 26,039-token 的 `4`（耗时 3.93 s，优化前同一测试 8.35 s）
+  和简单聊天 `1+1=2`。1M 长度本身没有做 needle 测试。
 
 #### 配置差距（当前 GPUStack 查到的 DS4.1 配置）
 
@@ -230,22 +236,36 @@ Describe this image: what colors and shapes do you see?
 | KV connector | 无 | `MooncakeStoreConnector` + `cache_prefix` + `lookup_timeout_s=15` |
 | speculative decode | 无 | `dspark`, `num_speculative_tokens=5` |
 | CUDA graph | `FULL_DECODE_ONLY`，capture [1,2,4,8] | `FULL_DECODE_ONLY` + `decoder_replay_cudagraph_capture_sizes`（至 2048）+ `--swa-bounded-replay` |
-| prefill/indexer | `TRITON_MLA_SPARSE`；**CSA indexer 走 PyTorch fallback** | DeepGEMM MQA prefill；`VLLM_MQA_PREFILL_GROUP=6`、`--long-prefill-token-threshold=2048` |
+| prefill/indexer | `TRITON_MLA_SPARSE`；**CSA indexer 走 QSA 风格 Triton score + `top_k_per_row_prefill`** | DeepGEMM MQA prefill；`VLLM_MQA_PREFILL_GROUP=6`、`--long-prefill-token-threshold=2048` |
 | 其他 | `--disable-extensible-kv-cache`、`--moe-backend marlin`、`--disable-custom-all-reduce` | Mooncake、DSpark、`VLLM_STARTUP_WARMUP_TOKENS=131072` 等；同样 `--disable-custom-all-reduce` |
 | `gpu-memory-utilization` | 0.92 | 0.93 |
 
-#### 为什么 1M 冷请求慢
+#### 优化：借鉴 QSA 与 DSv4.1 的 SM80 prefill 路径
 
-A100 上 `current_platform.has_device_capability(90)` 为 false，所以
-`LingCSAIndexer` 的 `use_fused_csa` / `use_fused_prefill` 都是 false，走 `_forward_eager` 的 fallback：
-`csa_block_scores` 用 `torch.einsum("thd,bd->thb", query.float(), keys.float())`，
-随后 `csa_select_tokens` 对每行做 `argsort`。1M 时 `total_blocks = length // ratio` 约 238k，
-`tile = 4_194_304 // (n_heads * total_blocks)` 已经降到 1，变成逐行 FP32 scoring + 大数组 argsort。
-测试期间 py-spy 的忙栈都落在 `LingCSAIndexer._forward_eager` / `csa_block_scores` / `csa_select_tokens`。
-这不是 decode kernel 问题（32.6 ms TPOT 正常），是**长上下文 prefill 的 indexer**。
-要接近 DS4.1，下一步必须给 SM80 补 fused indexer prefill（Triton/FP8-LUT 或 BF16 tensor-core logits +
-top-k，避免对未可见 future blocks 也做 score 和逐行 argsort），或者移植 DeepGEMM 的等价路径。
+旧 fallback 在 `LingCSAIndexer._forward_eager`：不满足 `has_device_capability(90)` 时
+`use_fused_csa/use_fused_prefill` 都是 false，走 `csa_block_scores` 的
+`torch.einsum(..., query.float(), keys.float())` + `csa_select_tokens` 的 `argsort`。
+1M 时 `total_blocks` 约 238k，`tile = 4_194_304 // (32 * total_blocks)` 降到 1，
+变成逐行 FP32 scoring + 大数组 argsort，py-spy 也显示忙栈都在这两处。
 
+新增 `vllm/models/bailing_v3/nvidia/ops/csa_prefill_sm80.py`，直接复用仓库里已经适配过 SM80 的模型：
+
+- **QSA 的 Triton prefill kernel 形状**（`vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py` 的
+  `_qsa_mqa_paged_prefill_kernel`）：在 kernel 内用 BF16 输入、FP32 累加做 `tl.dot`；
+  把 Ling 的 per-(row,head) gate 和 per-block key scale 乘进 score。
+  A100 的 shared memory 不能直接照搬 QSA 的 `TILE_R=64`（NumHeads=32 时要 548KB，A100 上限约 166KB），
+  我们调到 `TILE_R=8`，A100 上 8192 行 × 238k blocks 的 score 时间约 0.18s（之前同类一层的
+  `einsum+argsort` 估算 11.7s）。
+- **DSv4.1 SM80 的 `top_k_per_row_prefill`**（`vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/indexer.py`
+  也用它）：对每行可见的 `complete_blocks` 做 top-512 块选择；随后按原 `csa_select_tokens` 语义排序、
+  展开成 token indices、补 causal tail，并保留 `complete_blocks <= 512` 时的 dense 分支。
+- `LingCSAIndexer._forward_eager` 在 `is_device_capability_family(80)` 且
+  `(n_heads, head_dim, ratio, budget) == (32, 128, 4, 2048)` 时走新路径；
+  其它平台/参考路径不变。
+- 等价性：在 blocks=1008 和 **237,502**（约 1M prompt 的实际块数）的合成 A100 测试中，
+  新路径输出与原 fallback **逐 token 完全一致（ndiff=0）**；dense 边界 2047/2048/2050 也一致。
+
+### 单元测试（本地 CPU）
 ### 单元测试（本地 CPU）
 
 ```
@@ -261,17 +281,19 @@ pytest tests/test_config.py -q -k breakable_cudagraph_platform_default
 
 ## 限制与后续
 
-1. **1M 冷请求已实测但性能不可用**：`max-model-len=1048576` 可启动、KV 容量 2,028,984 tokens
-   （1M 并发 1.93×），954,417-token 请求也能跑完，但 TTF 2,197.2 s、prefill 434.4 tok/s；
-   对 DS4.1 同规模 73.9 s / 12,915 tok/s 约慢 30×（按 12-07 的 ~20K tok/s 记录约慢 46×）。
-   1M 级别没有做 needle 正确性验证（26,039-token 稀疏路径已验证正确）。根因和下一步见上节。
+1. **1M 冷请求优化后可用**：954,411-token 冷请求 TTF 77.74 s、prefill 12,276.5 tok/s，
+   比优化前（2,197.2 s / 434.4）快 28.26×；对 DS4.1 同规模 73.9 s 差约 5.2%，对 12-07 最新
+   ~20K tok/s 记录仍约 1.63×。新进程第一个请求仍有 ~23 s Triton JIT（101.03 s），可用 DS4.1 的
+   `VLLM_STARTUP_WARMUP_TOKENS=131072` 预热吸收（本次未启用）。1M 级别没有做 needle 验证；
+   26,039-token 稀疏路径已核对正确答案 4。视频/多图/tool calling 未做实际请求。
 2. **只验证了 text + 单图**；视频/多图/Tool calling 的实际请求没跑（parser 配置已启用）。
 3. **DSpark 未验证**（缺 draft 权重）；无 MTP 权重，未使用 spec decode。
 4. **未重建正式镜像**：当前是 v035 镜像 + NFS overlay。生产化需要按 A100 SOP 把 overlay 变不可变 image，
    跑官方测试、压测、清理维护位。
 5. 未做 GSM8K/模型精度 eval；只做了小规模 smoke + 长上下文答案。
-6. 两轮测试（32k/基本 smoke 和 1M 冷请求）完后都已收尾：6 个 `ling33-tp4pp6-r*` 容器已 `docker rm -f`；
-   6 台 GPUStack worker 的 `maintenance` 已用各自测试前备份恢复为 `enabled=false`，`state=ready`；
-   `nvidia-smi` 四张卡都回到 4 MiB used。`mooncake_client` 容器保持原样，没停。测试代码 overlay、Triton
-   缓存，以及 `m:/root/ling33_workers_backup_20261226-142638.json` 和
-   `m:/root/ling33_workers_backup_1m_20261226.json` 都留在原处，方便复跑。
+6. 三轮测试（32k/基本 smoke、优化前 1M、优化后 1M）完后都已收尾：6 个 `ling33-tp4pp6-r*` 容器已
+   `docker rm -f`；6 台 GPUStack worker 的 `maintenance` 已用各自测试前备份恢复为 `enabled=false`，
+   `state=ready`；`nvidia-smi` 四张卡都回到 4 MiB used。`mooncake_client` 容器保持原样，没停。
+   测试代码 overlay、Triton 缓存，以及 `m:/root/ling33_workers_backup_20261226-142638.json`、
+   `m:/root/ling33_workers_backup_1m_20261226.json`、`m:/root/ling33_workers_backup_opt_20261226.json`
+   都留在原处，方便复跑。优化后各 rank 日志在节点 `/root/ling33_test/logs/optimized_1m_r*.log`。
