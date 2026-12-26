@@ -65,7 +65,11 @@ class DeepseekV32MLAAttention(DeepseekV32Attention):
                 skip_k_cache_insert=not self.use_pcp,
             )
         self._fp8_kv = is_quantized_kv_cache(self.kv_cache_dtype)
-        self._fp8_kv_needs_view = self._fp8_kv and self.kv_cache_dtype != "fp8_ds_mla"
+        self._fp8_kv_needs_view = (
+            self._fp8_kv
+            and self.kv_cache_dtype != "fp8_ds_mla"
+            and not getattr(self.impl, "keeps_raw_kv_bytes", False)
+        )
 
     def forward(  # type: ignore[override]
         self,
