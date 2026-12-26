@@ -348,17 +348,37 @@ review 时补回了上游的 `tests/config_utils.py`，并新增
 | backend version | `v035-ling33-20261226-custom`（加在 vLLM backend id 1/20/21） |
 | model / route | **176** `ling-3.3-flash` / **115** `ling-3.3-flash`（authed） |
 | replicas | **1**（6 节点 / 24 张 A100-40G；余 6 台空闲节点保留） |
-| 节点 | head `newapi-A100-0013` (10.0.0.69:40017)，sub `newapi-A100-0044`、`newapi-A100-0019`、`newapi-A100-0017`、`gpucheck-1-0004`、`newapi-A100-0051` |
+| 首轮节点 | head `newapi-A100-0013` (10.0.0.69:40017)，sub `newapi-A100-0044`、`newapi-A100-0019`、`newapi-A100-0017`、`gpucheck-1-0004`、`newapi-A100-0051`（Mooncake 重启后换到下一节所列节点） |
 | TP / PP | `--tensor-parallel-size=4 --pipeline-parallel-size=6` |
 | 其他 args | max-model-len 1048576、max-num-batched-tokens 8192、max-num-seqs 8、gpu-mem 0.92、block-size 128、`--disable-extensible-kv-cache`、`--moe-backend=marlin`、`--compilation-config '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY"}'`、ling3 parsers |
 | env | `VLLM_STARTUP_WARMUP_TOKENS=131072`、`VLLM_USE_BREAKABLE_CUDAGRAPH=0`、`VLLM_MAX_STOP_STRINGS=64`、`OMP_NUM_THREADS=8`、`NCCL_ALGO=Ring`、`NCCL_TIMEOUT=3600` 等（未写死 `NCCL_IB_HCA/GID`） |
 
-实例 loading 537.9 s（NFS 冷读），KV cache **2,028,984 tokens (1.93x 1M)**，graph capture 8 s。
-`VLLM_STARTUP_WARMUP_TOKENS=131072` 首次启动时把 Triton JIT（包括新 `_csa_mqa_prefill_kernel`）
-吸收在端口打开前，完成后 GPUStack `ready_replicas=1`；`/v1/models` 里已出现 `ling-3.3-flash`。
-网关 `http://10.0.0.203/v1` 的普通 chat smoke 返回 `content="2"`、`reasoning="1+1=2"`。
+首轮容器首次日志 19:49:43 到端口可用 20:18:04，共 **28m21s**：权重加载（NFS 冷读）
+537.9 s、冷 Triton 编译约 13 分钟、`VLLM_STARTUP_WARMUP_TOKENS=131072` 188.8 s；
+Mooncake 那次重启 21:10:35 -> 21:37:35 共 **27m00s**。也就是说，188.8 s 只是 warmup，
+不是重建耗时。KV cache 引擎总量 **2,028,984 tokens (1.93x 1M)**，graph capture 8 s；
+GPUStack `ready_replicas=1`，`/v1/models` 里已出现 `ling-3.3-flash`；网关
+`http://10.0.0.203/v1` 的普通 chat smoke 返回 `content="2"`、`reasoning="1+1=2"`。
 
-### 生产 1M needle（经 GPUStack 网关）
+**分段显存（首轮 0.92 配置，review 核实）**：engine 的 13.13 GiB 只是 PP0；
+PP1–PP4 只有约 4.87–4.88 GiB、PP5 只有 **4.58 GiB**。
+
+| PP | 权重 | Available KV | `nvidia-smi` used / total |
+|---|---:|---:|---:|
+| PP0 | 20.67 GiB | 13.13 GiB | 33,359 / 40,960 MiB |
+| PP1 | 29.22 GiB | 4.88 GiB | 40,075 / 40,960 MiB |
+| PP2 | 29.23 GiB | 4.87 GiB | 39,963 / 40,960 MiB |
+| PP3 | 29.22 GiB | 4.88 GiB | 40,075 / 40,960 MiB |
+| PP4 | 29.23 GiB | 4.87 GiB | 39,963 / 40,960 MiB |
+| PP5 | 29.52 GiB | **4.58 GiB** | **40,303 / 40,960 MiB** |
+
+空闲余量随请求后的 PyTorch 缓存变化；reviewer 采样时 PP1–4 剩 373–485 MiB、PP5 剩
+137–145 MiB，我测时剩 885–997／657 MiB。无论哪次都小于 1 GiB，且 PP5 超过 0.92 名义
+预算约 2.6 GiB。新 SM80 prefill 默认 `VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=512`，
+1M 宽度时临时 logits 最大 512 MB；本轮还没改它，见
+[review-verify-20261226.md](review-verify-20261226.md)。
+
+### 首轮生产 1M needle（经 GPUStack 网关，Mooncake 接入前）
 
 新随机暗号（不沿用 dev 的 482713），`enable_thinking=false`、`temperature=0`、`max_tokens=64`：
 
@@ -374,6 +394,10 @@ review 时补回了上游的 `tests/config_utils.py`，并新增
 官网同 prompt 对比（短问答/推理/结构化/图片、30k 与 1M needle）见
 [official-compare-20261226.md](official-compare-20261226.md)，
 原始输出在 `evidence/official_compare_20261226.json`。
+
+后续的 review 复核、分段显存、长 prefill 排队、重启耗时、temperature=0 确定性
+和更细的官网长上下文对比（128k/512k/1M 多深度 + 三条 needle）见
+[review-verify-20261226.md](review-verify-20261226.md)。
 
 ### Mooncake 共享池接入
 
@@ -411,13 +435,17 @@ review 时补回了上游的 `tests/config_utils.py`，并新增
 1. **1M 冷请求优化后可用**：954,411-token 冷请求 TTF 77.74 s、prefill 12,276.5 tok/s，
    比优化前（2,197.2 s / 434.4）快 28.26×；对 DS4.1 同规模 73.9 s 差约 5.2%，对 12-07 最新
    ~20K tok/s 记录仍约 1.63×。生产已启用 `VLLM_STARTUP_WARMUP_TOKENS=131072`
-   （188.8 s）吸收新进程的 ~23 s Triton JIT；随后三次生产 1M needle 均 TTF 77.3 s 左右并全部命中。
+   （188.8 s）吸收新进程的 ~23 s Triton JIT；**未接 Mooncake 的首轮**三次生产 1M needle
+   均 TTF 77.3 s 左右并全部命中。接 Mooncake 后同一档变成 101–115 s（见 Mooncake 节）。
    26,039-token 稀疏路径答案同样正确；视频/多图/tool calling 未做生产实际请求。
 2. **只验证了 text + 单图**；视频/多图/Tool calling 的实际请求没跑（parser 配置已启用）。
 3. **DSpark 未验证**（缺 draft 权重）；无 MTP 权重，未使用 spec decode。
-4. **已用正式镜像上线 1 副本**：不可变镜像见上节，不再是 NFS overlay。还有 6 台空闲 llm 节点
-   （镜像已预置）未分配；未做 30 分钟压测/客户负载，按需再扩副本前先压测。
-5. 未做 GSM8K/模型精度 eval；只做了小规模 smoke + 长上下文答案。
+4. **当前只有验证用的 1 副本，暂不接正式流量、不扩副本**：不可变镜像见上节，不再是 NFS overlay；
+   还有 6 台空闲 llm 节点（镜像已预置）。review 复核发现显存余量、1M 长 prefill 排队、约 27–28 分钟
+   重建、temperature=0 输出不稳定（官网 6/6 一致、自建 6/6 不一致）等问题，结论见
+   [review-verify-20261226.md](review-verify-20261226.md)。
+5. 未做 GSM8K/模型精度 eval；只做了小规模 smoke + 长上下文答案。短/long task 的正确性 smoke
+   不能替代精度评测。
 6. 多轮测试（32k/基本 smoke、优化前 1M、优化后 1M、进一步优化与 needle）完后都已收尾：6 个 `ling33-tp4pp6-r*` 容器已
    `docker rm -f`；6 台 GPUStack worker 的 `maintenance` 已用各自测试前备份恢复为 `enabled=false`，
    `state=ready`；`nvidia-smi` 四张卡都回到 4 MiB used。`mooncake_client` 容器保持原样，没停。
