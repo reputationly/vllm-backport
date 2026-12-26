@@ -389,3 +389,6 @@ review 时补回了上游的 `tests/config_utils.py`，并新增
    `m:/root/ling33_workers_backup_1m_20261226.json`、`m:/root/ling33_workers_backup_opt_20261226.json`、
    `m:/root/ling33_workers_backup_opt2_20261226.json`
    都留在原处，方便复跑。优化后各 rank 日志在节点 `/root/ling33_test/logs/optimized_1m_r*.log`。
+7. **非阻塞 review 遗留**：SM80 prefill 的 `top_k_per_row_prefill` 不保证旧 fallback 的完全并列
+   score tie order（随机合成 237,502 blocks 对拍与生产 1M needle 均未见差异，但并列为退化输入）；
+   仓库 CI 仍没有 A100 runner，新 SM80 对拍测试在 CPU CI 会 skip。
