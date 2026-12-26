@@ -8,12 +8,15 @@
 - 在 **6 台 4×A100-PCIE-40GB（共 24 卡）** 上加载真实权重并跑通 API。
 - **TP4 × PP6，`--nnodes 6`**，每个节点是一个 PP stage；6 台均以维护模式独占。
 - 权重 527.7 GiB（53 个分片）加载成功；PP0 报告 `Model loading took 20.67 GiB`。
-- KV cache（`gpu-memory-utilization=0.92`，`max-model-len=32768`，`kv-cache-dtype=auto`）：
-  `Available KV cache memory 13.29 GiB`、`GPU KV cache size 1,274,917 tokens`、
-  `Maximum concurrency for 32,768 tokens per request: 38.91x`。
+- KV cache（`kv-cache-dtype=auto`）：32k 配置下 `13.29 GiB` / `1,274,917 tokens`；
+  1M 配置（`max-model-len=1048576`）下 `13.13 GiB` / `2,028,984 tokens`，
+  `Maximum concurrency for 1,048,576 tokens per request: 1.93x`。
 - 使用 **`FULL_DECODE_ONLY` CUDA graph** 后，单请求输出约 22–26 tok/s，c=4 约 73–80 tok/s。
   同样配置 `--enforce-eager` 时单请求只有 ~4.6 tok/s（见下）。
 - 真实权重文本、稀疏长上下文（26,039 prompt tokens）和图片输入均通过；详见「验证」。
+- **1M 冷请求已跑通但当前很慢**：954,417 prompt tokens 的 TTF 为 **2,197.2 s（36.6 min）**，
+  prefill 434.4 tok/s；同为 24 卡的 DSv4.1 954,429-token 冷请求 TTF 73.9 s（12,915 tok/s），
+  当前差距 **约 30×**。这不是配置开不出来，而是 A100 的 CSA prefill indexer 走的是慢 fallback。
 - 这是 **可运行的适配与测试结论**，尚未做生产级通用性评测（见「限制」）。
 
 ## 使用的 6 台节点
@@ -98,7 +101,7 @@ vllm serve /root/Models/Ling-3.3-flash \
   --nnodes 6 --node-rank $RANK \
   --master-addr 10.0.0.52 --master-port 42035 \
   --host 0.0.0.0 --port 8000 \
-  --max-model-len 32768 --gpu-memory-utilization 0.92 \
+  --max-model-len 1048576 --gpu-memory-utilization 0.92 \
   --max-num-seqs 8 --max-num-batched-tokens 8192 --block-size 128 \
   --disable-extensible-kv-cache \
   --trust-remote-code --disable-custom-all-reduce \
@@ -177,9 +180,71 @@ Describe this image: what colors and shapes do you see?
   `evidence/perf_text_graph.json`（text-only 配置，thinking 默认开；probe 计的是 `content`/`reasoning_content`，数值略高但不含思考字段）。
 - Eager 对照（text-only 配置、同一单请求 streaming，`max_tokens=128`）：4.57 tok/s、TTFT 0.559s；
   开启 `FULL_DECODE_ONLY` 后同一请求：21.66 tok/s、TTFT 0.564s。两者都是单请求近似；详细比较建议用同一 probe。
-- `--disable-extensible-kv-cache` 下 KV cache 13.29 GiB；text-only 时 13.99 GiB。实际 `--max-model-len 32768`。
+- 上面的性能数据是 `--max-model-len 32768` 下的 32k 配置（KV 13.29 GiB；text-only 13.99 GiB）；
+  1M 配置下 KV 为 13.13 GiB，冷请求数据见下一节。
 - 启动耗时（缓存暖后）：真实权重加载 223–431 s（NFS 读，取决于 page cache），
   `init engine (profile, create kv cache, warmup model)` 24–30 s；Graph capture 1–2 s，0.08 GiB。
+
+### 1M 冷请求与 DeepSeek-V4.1-Flash 对比
+
+把 `--max-model-len` 改为 `1048576` 重新起服务，其余仍为上面的启动参数。启动日志：
+`Available KV cache memory 13.13 GiB`、`GPU KV cache size 2,028,984 tokens`、
+`Maximum concurrency for 1,048,576 tokens per request: 1.93x`。
+因此 1M 的容量、长度限制和 API 都支持，但**当前 A100 的 prefill 性能不可用**。
+
+用 `docs/deployment/ling33/bench_1m_ling.py`（DS4.1 的 `bench_1m.py` 加
+`enable_thinking=false` 再做首 token 字段兼容）发单流冷请求：`SALT=form-compare`、
+`TARGET_TOKENS=1058700`，按 Ling tokenizer 校准到 **954,417 prompt tokens**（与 DS4.1 记录的
+954,429 token 基本等长）。结果存 `evidence/perf_1m_cold.json`：
+
+| 项 | Ling-3.3-flash（1M 配置） | DeepSeek-V4.1-Flash（同 6 节点、24 卡） |
+|---|---:|---:|
+| prompt tokens | **954,417** | 954,429 |
+| 冷 TTF | **2,197.2 s（36.6 min）** | **73.9 s**（12-06 PP3、同规模 prompt、nvfp4、无 Mooncake） |
+| prefill | **434.4 tok/s** | **12,915 tok/s** |
+| 总时间（含 32 输出 token） | 2,198.2 s | — |
+| 输出 TPOT | 32.6 ms | — |
+| `prefix_cache_hits_total` | 0（确认冷请求） | 冷请求 |
+
+- 同规模 TTF 差距 **约 29.7×**，prefill 吞吐约 **1/29.7**。
+- 12-07 升级复盘另外记录了 DS4.1 冷 ~888–900K token 到 **38–46 s / ~20K tok/s**（其中一例有
+  save 流量干扰为 64.1 s）。若按这个最新生产记录比，当前差距约 **46×**。
+  注意该数字是 12-07 文档记录，不是今天同一时段的 A/B 复测。
+- 请求完成后 `vllm:prompt_tokens_total=954417`、`generation_tokens_total=32`，服务仍能
+  正常回答 `1+1=2`。1M 级别没有做 needle 正确性测试；26,039-token 的稀疏路径答案已核对为 4。
+
+#### 配置差距（当前 GPUStack 查到的 DS4.1 配置）
+
+| 项 | Ling-3.3-flash（本次） | DeepSeek-V4.1-Flash 现网 |
+|---|---|---|
+| 卡数 / 节点 | 24 × A100-40GB / 6 节点 | 24 × A100-40GB / 6 节点 |
+| 模型层数 | 72 | 40 |
+| 并行 | **TP4 × PP6** | **TP8 × PP3** |
+| PP 切层 | 默认均匀（每段 12 层） | `VLLM_PP_LAYER_PARTITION=8,6,26` |
+| `max-model-len` | 1,048,576 | 1,048,576 |
+| `max-num-batched-tokens` | 8,192 | 8,192 |
+| `max-num-seqs` | 8 | 16 |
+| block size | 请求 128，因 mamba page 对齐自动变 1024 | 128 |
+| KV dtype | `auto`（MLA BF16 + CSA 压缩 cache FP8） | `nvfp4_ds_mla` |
+| KV / 容量 | 13.13 GiB / 2,028,984 tokens（1M 并发 1.93×） | 配置 nvfp4 + Mooncake；本表未列容量 |
+| KV connector | 无 | `MooncakeStoreConnector` + `cache_prefix` + `lookup_timeout_s=15` |
+| speculative decode | 无 | `dspark`, `num_speculative_tokens=5` |
+| CUDA graph | `FULL_DECODE_ONLY`，capture [1,2,4,8] | `FULL_DECODE_ONLY` + `decoder_replay_cudagraph_capture_sizes`（至 2048）+ `--swa-bounded-replay` |
+| prefill/indexer | `TRITON_MLA_SPARSE`；**CSA indexer 走 PyTorch fallback** | DeepGEMM MQA prefill；`VLLM_MQA_PREFILL_GROUP=6`、`--long-prefill-token-threshold=2048` |
+| 其他 | `--disable-extensible-kv-cache`、`--moe-backend marlin`、`--disable-custom-all-reduce` | Mooncake、DSpark、`VLLM_STARTUP_WARMUP_TOKENS=131072` 等；同样 `--disable-custom-all-reduce` |
+| `gpu-memory-utilization` | 0.92 | 0.93 |
+
+#### 为什么 1M 冷请求慢
+
+A100 上 `current_platform.has_device_capability(90)` 为 false，所以
+`LingCSAIndexer` 的 `use_fused_csa` / `use_fused_prefill` 都是 false，走 `_forward_eager` 的 fallback：
+`csa_block_scores` 用 `torch.einsum("thd,bd->thb", query.float(), keys.float())`，
+随后 `csa_select_tokens` 对每行做 `argsort`。1M 时 `total_blocks = length // ratio` 约 238k，
+`tile = 4_194_304 // (n_heads * total_blocks)` 已经降到 1，变成逐行 FP32 scoring + 大数组 argsort。
+测试期间 py-spy 的忙栈都落在 `LingCSAIndexer._forward_eager` / `csa_block_scores` / `csa_select_tokens`。
+这不是 decode kernel 问题（32.6 ms TPOT 正常），是**长上下文 prefill 的 indexer**。
+要接近 DS4.1，下一步必须给 SM80 补 fused indexer prefill（Triton/FP8-LUT 或 BF16 tensor-core logits +
+top-k，避免对未可见 future blocks 也做 score 和逐行 argsort），或者移植 DeepGEMM 的等价路径。
 
 ### 单元测试（本地 CPU）
 
@@ -196,14 +261,17 @@ pytest tests/test_config.py -q -k breakable_cudagraph_platform_default
 
 ## 限制与后续
 
-1. **1M 上下文未实测**。当前 `--max-model-len 32768`；26k prompt 已验证。KV 容量 1,274,917 tokens，
-   说明在 6 台 24×40GB 上供单条 32k 路径仍有余量，但 1M 还需要单独启动 + needle 验证。
+1. **1M 冷请求已实测但性能不可用**：`max-model-len=1048576` 可启动、KV 容量 2,028,984 tokens
+   （1M 并发 1.93×），954,417-token 请求也能跑完，但 TTF 2,197.2 s、prefill 434.4 tok/s；
+   对 DS4.1 同规模 73.9 s / 12,915 tok/s 约慢 30×（按 12-07 的 ~20K tok/s 记录约慢 46×）。
+   1M 级别没有做 needle 正确性验证（26,039-token 稀疏路径已验证正确）。根因和下一步见上节。
 2. **只验证了 text + 单图**；视频/多图/Tool calling 的实际请求没跑（parser 配置已启用）。
 3. **DSpark 未验证**（缺 draft 权重）；无 MTP 权重，未使用 spec decode。
 4. **未重建正式镜像**：当前是 v035 镜像 + NFS overlay。生产化需要按 A100 SOP 把 overlay 变不可变 image，
    跑官方测试、压测、清理维护位。
 5. 未做 GSM8K/模型精度 eval；只做了小规模 smoke + 长上下文答案。
-6. 测试完已收尾：6 个 `ling33-tp4pp6-r*` 容器已 `docker rm -f`；6 台 GPUStack worker 的
-   `maintenance` 已用备份恢复为 `enabled=false`，`state=ready`，labels 与备份一致；`nvidia-smi` 四张卡都回到
-   4 MiB used。`mooncake_client` 容器保持原样，没停。测试代码 overlay、Triton 缓存与 `m:/root/ling33_workers_backup_20261226-142638.json`
-   留在原处，方便复跑。
+6. 两轮测试（32k/基本 smoke 和 1M 冷请求）完后都已收尾：6 个 `ling33-tp4pp6-r*` 容器已 `docker rm -f`；
+   6 台 GPUStack worker 的 `maintenance` 已用各自测试前备份恢复为 `enabled=false`，`state=ready`；
+   `nvidia-smi` 四张卡都回到 4 MiB used。`mooncake_client` 容器保持原样，没停。测试代码 overlay、Triton
+   缓存，以及 `m:/root/ling33_workers_backup_20261226-142638.json` 和
+   `m:/root/ling33_workers_backup_1m_20261226.json` 都留在原处，方便复跑。

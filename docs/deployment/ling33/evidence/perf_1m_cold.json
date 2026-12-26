@@ -1,0 +1,46 @@
+{
+ "model": "ling-3.3-flash",
+ "date": "2026-12-26",
+ "topology": "6 nodes x 4 A100-PCIE-40GB = 24 GPU, TP4 x PP6",
+ "max_model_len": 1048576,
+ "max_num_batched_tokens": 8192,
+ "max_num_seqs": 8,
+ "kv_cache_dtype": "auto",
+ "kv_cache_capacity_tokens": 2028984,
+ "max_concurrency_at_1m": 1.93,
+ "benchmark": "bench_1m_ling.py (from docs/deployment/tools/bench_1m.py, enable_thinking=false)",
+ "prompt": {
+  "generator": "gen(TARGET_TOKENS / 1.64, SALT=form-compare) + '\\n用一句话总结上文。'",
+  "target_tokens_arg": 1058700,
+  "prompt_chars": 1291113,
+  "prompt_tokens": 954417,
+  "prefix_cache_hits": 0
+ },
+ "result": {
+  "completion_tokens": 32,
+  "ttf_s": 2197.2,
+  "total_s": 2198.21,
+  "tpot_ms": 32.6,
+  "prefill_tps": 434.4
+ },
+ "after_request_metrics": {
+  "vllm:prompt_tokens_total": 954417.0,
+  "vllm:generation_tokens_total": 32.0,
+  "vllm:prefix_cache_queries_total": 954417.0,
+  "vllm:prefix_cache_hits_total": 0.0
+ },
+ "dsv41_reference": {
+  "same_size_954429_tokens_pp3_nvfp4_no_mooncake": {
+   "date": "2026-12-06",
+   "ttf_s": 73.9,
+   "prefill_tps": 12915,
+   "source": "docs/deployment/release-2026-12-03/dsv41-pp3-final.md"
+  },
+  "latest_rc5_record_888k_to_900k_cold": {
+   "date": "2026-12-07",
+   "ttf_s": "38-46",
+   "prefill_tps": "~20000",
+   "source": "docs/deployment/release-2026-12-03/rollout-2026-12-07.md"
+  }
+ }
+}

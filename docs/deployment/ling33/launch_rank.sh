@@ -55,7 +55,7 @@ docker run -d --name "$NAME" \
     --nnodes 6 --node-rank "$RANK" \
     --master-addr 10.0.0.52 --master-port 42035 \
     --host 0.0.0.0 --port 8000 \
-    --max-model-len 32768 --gpu-memory-utilization 0.92 \
+    --max-model-len 1048576 --gpu-memory-utilization 0.92 \
     --max-num-seqs 8 --max-num-batched-tokens 8192 --block-size 128 \
     --disable-extensible-kv-cache \
     --trust-remote-code --disable-custom-all-reduce \
