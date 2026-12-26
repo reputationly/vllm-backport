@@ -372,9 +372,10 @@ PP1–PP4 只有约 4.87–4.88 GiB、PP5 只有 **4.58 GiB**。
 | PP4 | 29.23 GiB | 4.87 GiB | 39,963 / 40,960 MiB |
 | PP5 | 29.52 GiB | **4.58 GiB** | **40,303 / 40,960 MiB** |
 
-空闲余量随请求后的 PyTorch 缓存变化；reviewer 采样时 PP1–4 剩 373–485 MiB、PP5 剩
-137–145 MiB，我测时剩 885–997／657 MiB。无论哪次都小于 1 GiB，且 PP5 超过 0.92 名义
-预算约 2.6 GiB。新 SM80 prefill 默认 `VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=512`，
+按 `nvidia-smi --query-gpu=memory.free` 复核：PP0 7083 MiB；PP1/3 367 MiB、PP2/4 479 MiB、
+PP5 **139 MiB**。此前写的 657 MiB 是 `total - used` 的错算（漏了约 518 MiB 驱动保留）。
+无论哪次都小于 1 GiB，且 PP5 超过 0.92 名义预算约 2.6 GiB。
+新 SM80 prefill 默认 `VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=512`，
 1M 宽度时临时 logits 最大 512 MB；本轮还没改它，见
 [review-verify-20261226.md](review-verify-20261226.md)。
 

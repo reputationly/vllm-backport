@@ -1,0 +1,11 @@
+Gateway http://10.0.0.203/v1/chat/completions, temperature=0, same prompt
+"用三句话解释什么是前缀缓存。", max_tokens=200, 3 sequential calls per model:
+
+deepseek-v4-1-flash: distinct outputs 3/3; content lengths [93, 14, 23]
+qwen4-35b-a3b-fp8: distinct outputs 3/3; content lengths [314, 281, 296]
+
+Ling, additional checks:
+- without logprobs, 6 calls: distinct content 6/6
+- with seed=0, 6 calls: distinct content 6/6
+
+NOTE: observational only; gateway may route to different replicas, batches can mix, and DS4.1 outputs may have hit max_tokens. Not proof of a shared-stack root cause.

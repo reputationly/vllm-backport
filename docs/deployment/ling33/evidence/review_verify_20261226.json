@@ -25862,36 +25862,43 @@
    "PP0": {
     "weights_GiB": 20.67,
     "available_kv_GiB": 13.13,
-    "nvidia_smi_used_MiB": 33359
+    "nvidia_smi_used_MiB": 33359,
+    "memory_free_MiB": 7083
    },
    "PP1": {
     "weights_GiB": 29.22,
     "available_kv_GiB": 4.88,
-    "nvidia_smi_used_MiB": 40075
+    "nvidia_smi_used_MiB": 40075,
+    "memory_free_MiB": 367
    },
    "PP2": {
     "weights_GiB": 29.23,
     "available_kv_GiB": 4.87,
-    "nvidia_smi_used_MiB": 39963
+    "nvidia_smi_used_MiB": 39963,
+    "memory_free_MiB": 479
    },
    "PP3": {
     "weights_GiB": 29.22,
     "available_kv_GiB": 4.88,
-    "nvidia_smi_used_MiB": 40075
+    "nvidia_smi_used_MiB": 40075,
+    "memory_free_MiB": 367
    },
    "PP4": {
     "weights_GiB": 29.23,
     "available_kv_GiB": 4.87,
-    "nvidia_smi_used_MiB": 39963
+    "nvidia_smi_used_MiB": 39963,
+    "memory_free_MiB": 479
    },
    "PP5": {
     "weights_GiB": 29.52,
     "available_kv_GiB": 4.58,
-    "nvidia_smi_used_MiB": 40303
+    "nvidia_smi_used_MiB": 40303,
+    "memory_free_MiB": 139
    }
   },
   "gpu_total_MiB": 40960,
-  "gpu_memory_utilization": 0.92
+  "gpu_memory_utilization": 0.92,
+  "note": "nvidia-smi memory.free measured directly; total-used overstates free by the ~518 MiB driver reservation."
  },
  "restart_times": {
   "first_instance": "19:49:43 -> 20:18:04 = 28m21s",
@@ -25899,7 +25906,18 @@
   "note": "includes weight load, cold Triton compile (~13min), startup warmup 188.8s; not just startup warmup"
  },
  "a100_test": {
-  "file": "a100_sm80_test_20261226.txt",
-  "result": "4 passed, 2 warnings in 29.87s"
+  "file": "a100_sm80_test_20261226_with1mb.txt",
+  "result": "5 passed, 3 warnings in 20.35s (4 existing + new VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=1 multi-chunk case)"
+ },
+ "additional_determinism_checks": {
+  "ling_no_logprobs_6_runs_distinct_outputs": 6,
+  "ling_seed0_6_runs_distinct_outputs": 6,
+  "deepseek_v4_1_flash_3_runs_distinct_outputs": 3,
+  "qwen4_35b_a3b_fp8_3_runs_distinct_outputs": 3,
+  "note": "Observational only, not proof of a shared-stack root cause: gateway may route across replicas, batches may mix, and DS4.1 outputs may have hit max_tokens."
+ },
+ "sparse_logits_bench": {
+  "file": "sparse_logits_mb_bench_20261226.txt",
+  "note": "Environment-only measurement, A100, prefix=940000 rows=8192 blocks=237048: 512MB 0.178s/1.29GiB allocator peak; 128MB 0.202s/0.53GiB; 64MB 0.224s/0.40GiB. The code-level cap was reverted after review."
  }
 }

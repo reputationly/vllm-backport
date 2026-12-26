@@ -1,0 +1,18 @@
+4 MiB 4 MiB 4 MiB 4 MiB
+.....                                                                    [100%]
+=============================== warnings summary ===============================
+test_csa_prefill_sm80.py::test_csa_sm80_prefill_matches_fallback[2047-8]
+test_csa_prefill_sm80.py::test_csa_sm80_prefill_chunks_with_1mb_logits_budget
+  /usr/local/lib/python3.14/dist-packages/triton/compiler/code_generator.py:643: DeprecationWarning: AnnAssign.__init__ missing 1 required positional argument: 'simple'. This will become an error in Python 3.15.
+    init_node = ast.AnnAssign(target=st_target, value=default_value, annotation=annotation)
+
+../usr/local/lib/python3.14/dist-packages/_pytest/cacheprovider.py:487
+  /usr/local/lib/python3.14/dist-packages/_pytest/cacheprovider.py:487: PytestCacheWarning: could not create cache path /test/.pytest_cache/v/cache/nodeids: [Errno 30] Read-only file system: '/test/pytest-cache-files-4q6sma8l'
+    config.cache.set("cache/nodeids", sorted(str(n) for n in self.cached_nodeids))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+5 passed, 3 warnings in 20.35s
+
+real	0m24.211s
+user	0m0.026s
+sys	0m0.020s

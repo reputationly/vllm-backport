@@ -1,0 +1,15 @@
+Checked active vLLM models on 2026-12-26 (containers, env, cache dir mtimes):
+81 deepseek-v4-1-flash  container created 2026-12-24T06:42Z
+   /var/lib/gpustack/cache/triton mtime 2026-12-11 14:38, 542M
+   /root/.triton mtime 2026-12-24 14:58, 404K
+62 qwen3.8-flash-fp8
+   /var/lib/gpustack/cache/triton mtime 2026-12-11 08:35, 3.3G
+   /root/.triton mtime 2026-12-24 07:34, 67M
+93 qwen4-35b-a3b-fp8
+   /var/lib/gpustack/cache/triton absent
+   /root/.triton mtime 2026-12-24 07:17, 66M
+176 ling-3.3-flash
+   /var/lib/gpustack/cache/triton exists on 4/6 current nodes (missing 0018, 0013)
+   /root/.triton mtime 2026-12-26 21:10, 89-92M
+All four active models' GPUStack env lack TRITON_CACHE_DIR; only VLLM_CACHE_ROOT=/var/lib/gpustack/cache/vllm is injected.
+Only inactive glm53 model 112 config in docs sets TRITON_CACHE_DIR, to the local /var/lib/gpustack/cache/triton.

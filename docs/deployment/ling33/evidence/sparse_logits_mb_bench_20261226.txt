@@ -1,0 +1,13 @@
+4 MiB 4 MiB 4 MiB 4 MiB
+==== MB=512
+prefix=940000 rows=8192 blocks=237048: 0.178s peak_alloc=1.29GiB
+prefix=480000 rows=8192 blocks=122048: 0.095s peak_alloc=1.25GiB
+prefix=240000 rows=8192 blocks=62048: 0.049s peak_alloc=1.25GiB
+==== MB=128
+prefix=940000 rows=8192 blocks=237048: 0.202s peak_alloc=0.53GiB
+prefix=480000 rows=8192 blocks=122048: 0.099s peak_alloc=0.48GiB
+prefix=240000 rows=8192 blocks=62048: 0.050s peak_alloc=0.46GiB
+==== MB=64
+prefix=940000 rows=8192 blocks=237048: 0.224s peak_alloc=0.40GiB
+prefix=480000 rows=8192 blocks=122048: 0.113s peak_alloc=0.35GiB
+prefix=240000 rows=8192 blocks=62048: 0.053s peak_alloc=0.32GiB
