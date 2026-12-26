@@ -1,0 +1,2 @@
+SHORT_LATENCY 8.71 content 'OK'
+LONG_EXIT 0 LONG_OUT {"prompt_tokens": 1008870, "completion_tokens": 7, "ttf_s": 112.86, "total_s": 112.99, "needle": "918273", "depth": 0.5, "contains_needle": true, "content": "918273"} LONG_ERR 

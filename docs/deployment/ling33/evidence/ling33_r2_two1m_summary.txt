@@ -1,0 +1,4 @@
+A
+{"prompt_tokens": 1008714, "completion_tokens": 7, "ttf_s": 228.63, "total_s": 228.75, "needle": "314159", "depth": 0.5, "contains_needle": true, "content": "314159"}
+B
+{"prompt_tokens": 1008812, "completion_tokens": 7, "ttf_s": 206.33, "total_s": 222.14, "needle": "271828", "depth": 0.5, "contains_needle": true, "content": "271828"}

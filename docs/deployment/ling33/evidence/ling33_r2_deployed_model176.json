@@ -1,0 +1,351 @@
+{
+ "model176": {
+  "id": 176,
+  "created_at": "2026-12-26T11:48:38.462422Z",
+  "updated_at": "2026-12-26T16:24:47.342626Z",
+  "has_stale_lora_instances": false,
+  "source": "local_path",
+  "huggingface_repo_id": null,
+  "huggingface_filename": null,
+  "model_scope_model_id": null,
+  "model_scope_file_path": null,
+  "local_path": "/root/Models/Ling-3.3-flash",
+  "name": "ling-3.3-flash",
+  "description": "Ling-3.3-flash on 6xA100 (TP4xPP6), v0.35.0 + SM80 Ling CSA prefill patch, max-model-len 1048576",
+  "meta": {
+   "max_model_len": 1048576
+  },
+  "replicas": 1,
+  "ready_replicas": 1,
+  "categories": [
+   "llm"
+  ],
+  "placement_strategy": "spread",
+  "cpu_offloading": null,
+  "distributed_inference_across_workers": true,
+  "worker_selector": {
+   "llm": "1"
+  },
+  "gpu_selector": null,
+  "backend": "vLLM",
+  "backend_version": "v035-ling33-20261226-1515-custom",
+  "backend_parameters": [
+   "--max-model-len=1048576",
+   "--kv-transfer-config={\"kv_connector\":\"MooncakeStoreConnector\",\"kv_role\":\"kv_both\",\"kv_connector_extra_config\":{\"save_decode_cache\":true,\"cache_prefix\":\"ling33-20261226-v035\",\"lookup_timeout_s\":15,\"lookup_async\":true,\"lookup_prefetch_limit\":8,\"lookup_prefetch_ttl_s\":60},\"kv_load_failure_policy\":\"recompute\"}",
+   "--long-prefill-token-threshold=2048",
+   "--long-prefill-token-threshold-adaptive",
+   "--max-num-batched-tokens=8192",
+   "--max-num-seqs=8",
+   "--block-size=128",
+   "--gpu-memory-utilization=0.90",
+   "--trust-remote-code",
+   "--disable-custom-all-reduce",
+   "--moe-backend=marlin",
+   "--enable-auto-tool-choice",
+   "--reasoning-parser=ling3",
+   "--tool-call-parser=ling3",
+   "--compilation-config={\"mode\":0,\"cudagraph_mode\":\"FULL_DECODE_ONLY\"}",
+   "--disable-extensible-kv-cache",
+   "--distributed-timeout-seconds=3600",
+   "--cpu-distributed-timeout-seconds=3600",
+   "--tensor-parallel-size=4",
+   "--pipeline-parallel-size=6"
+  ],
+  "image_name": null,
+  "run_command": null,
+  "env": {
+   "VLLM_USE_BREAKABLE_CUDAGRAPH": "0",
+   "VLLM_MAX_STOP_STRINGS": "64",
+   "VLLM_ALLOW_LONG_MAX_MODEL_LEN": "1",
+   "OMP_NUM_THREADS": "8",
+   "NCCL_ALGO": "Ring",
+   "NCCL_CROSS_NIC": "0",
+   "NCCL_IB_TIMEOUT": "22",
+   "NCCL_NET_GDR_LEVEL": "LOC",
+   "NCCL_TIMEOUT": "3600",
+   "TORCH_NCCL_HEARTBEAT_TIMEOUT_SEC": "3600",
+   "NCCL_DEBUG": "INFO",
+   "VLLM_STARTUP_WARMUP_TOKENS": "131072",
+   "MOONCAKE_CONFIG_PATH": "/root/Models/_gpustack/mooncake-ling33.json",
+   "VLLM_MOONCAKE_LOAD_RECV_THREADS": "16",
+   "VLLM_SPARSE_INDEXER_MAX_LOGITS_MB": "128",
+   "TRITON_CACHE_DIR": "/var/lib/gpustack/cache/triton",
+   "VLLM_PREFIX_CACHE_RETENTION_INTERVAL": "32768"
+  },
+  "restart_on_error": true,
+  "distributable": false,
+  "extended_kv_cache": null,
+  "speculative_config": null,
+  "generic_proxy": false,
+  "lora_list": null,
+  "cluster_id": 1,
+  "owner_principal_id": 92,
+  "access_policy": "authed"
+ },
+ "instances": [
+  {
+   "id": 2596,
+   "created_at": "2026-12-26T16:11:09.304499Z",
+   "updated_at": "2026-12-26T16:24:47.895814Z",
+   "source": "local_path",
+   "huggingface_repo_id": null,
+   "huggingface_filename": null,
+   "model_scope_model_id": null,
+   "model_scope_file_path": null,
+   "local_path": "/root/Models/Ling-3.3-flash",
+   "name": "ling-3.3-flash-8qvpg",
+   "worker_id": 263,
+   "worker_name": "newapi-A100-0027",
+   "worker_advertise_address": "10.0.0.63",
+   "worker_ip": "10.0.0.63",
+   "worker_ifname": "enp131s0f0",
+   "pid": 692304,
+   "port": 40004,
+   "ports": [
+    40004,
+    40009,
+    40035,
+    40021,
+    40056
+   ],
+   "download_progress": 100.0,
+   "resolved_path": "/root/Models/Ling-3.3-flash",
+   "draft_model_source": null,
+   "draft_model_download_progress": null,
+   "draft_model_resolved_path": null,
+   "restart_count": 0,
+   "last_restart_time": null,
+   "state": "running",
+   "state_message": "",
+   "computed_resource_claim": {
+    "is_unified_memory": false,
+    "offload_layers": null,
+    "total_layers": null,
+    "ram": null,
+    "vram": {
+     "0": 38654705664,
+     "1": 38654705664,
+     "2": 38654705664,
+     "3": 38654705664
+    },
+    "tensor_split": null,
+    "vram_utilization": null
+   },
+   "gpu_type": "cuda",
+   "gpu_indexes": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "gpu_addresses": null,
+   "model_id": 176,
+   "model_name": "ling-3.3-flash",
+   "backend": "vLLM",
+   "backend_version": "v035-ling33-20261226-1515-custom",
+   "api_detected_backend_version": "0.35.0",
+   "injected_backend_parameters": [
+    "--disable-access-log-for-endpoints=/metrics",
+    "--enable-prompt-tokens-details",
+    "--distributed-executor-backend=mp",
+    "--nnodes=6",
+    "--node-rank=5",
+    "--master-addr=10.0.0.63",
+    "--master-port=40035",
+    "--headless",
+    "--host=10.0.0.205",
+    "--port=40004",
+    "--served-model-name=ling-3.3-flash"
+   ],
+   "distributed_servers": {
+    "mode": "initialize_later",
+    "download_model_files": true,
+    "subordinate_workers": [
+     {
+      "worker_id": 202,
+      "worker_name": "newapi-A100-0004",
+      "worker_ip": "10.0.0.52",
+      "worker_ifname": "enp131s0f0",
+      "total_gpus": 4,
+      "gpu_type": "cuda",
+      "gpu_indexes": [
+       0,
+       1,
+       2,
+       3
+      ],
+      "gpu_addresses": [],
+      "computed_resource_claim": {
+       "is_unified_memory": false,
+       "offload_layers": null,
+       "total_layers": null,
+       "ram": null,
+       "vram": {
+        "0": 38654705664,
+        "1": 38654705664,
+        "2": 38654705664,
+        "3": 38654705664
+       },
+       "tensor_split": null,
+       "vram_utilization": null
+      },
+      "download_progress": null,
+      "pid": 694431,
+      "main_launch_pid": 692304,
+      "ports": [],
+      "arguments": [],
+      "state": "running",
+      "state_message": ""
+     },
+     {
+      "worker_id": 213,
+      "worker_name": "newapi-A100-0019",
+      "worker_ip": "10.0.0.92",
+      "worker_ifname": "enp131s0f0",
+      "total_gpus": 4,
+      "gpu_type": "cuda",
+      "gpu_indexes": [
+       0,
+       1,
+       2,
+       3
+      ],
+      "gpu_addresses": [],
+      "computed_resource_claim": {
+       "is_unified_memory": false,
+       "offload_layers": null,
+       "total_layers": null,
+       "ram": null,
+       "vram": {
+        "0": 38654705664,
+        "1": 38654705664,
+        "2": 38654705664,
+        "3": 38654705664
+       },
+       "tensor_split": null,
+       "vram_utilization": null
+      },
+      "download_progress": null,
+      "pid": 701474,
+      "main_launch_pid": 692304,
+      "ports": [],
+      "arguments": [],
+      "state": "running",
+      "state_message": ""
+     },
+     {
+      "worker_id": 224,
+      "worker_name": "newapi-A100-0013",
+      "worker_ip": "10.0.0.69",
+      "worker_ifname": "enp131s0f0",
+      "total_gpus": 4,
+      "gpu_type": "cuda",
+      "gpu_indexes": [
+       0,
+       1,
+       2,
+       3
+      ],
+      "gpu_addresses": [],
+      "computed_resource_claim": {
+       "is_unified_memory": false,
+       "offload_layers": null,
+       "total_layers": null,
+       "ram": null,
+       "vram": {
+        "0": 38654705664,
+        "1": 38654705664,
+        "2": 38654705664,
+        "3": 38654705664
+       },
+       "tensor_split": null,
+       "vram_utilization": null
+      },
+      "download_progress": null,
+      "pid": 693765,
+      "main_launch_pid": 692304,
+      "ports": [],
+      "arguments": [],
+      "state": "running",
+      "state_message": ""
+     },
+     {
+      "worker_id": 294,
+      "worker_name": "gpucheck-1-0005",
+      "worker_ip": "10.0.0.226",
+      "worker_ifname": "enp131s0f0",
+      "total_gpus": 4,
+      "gpu_type": "cuda",
+      "gpu_indexes": [
+       0,
+       1,
+       2,
+       3
+      ],
+      "gpu_addresses": [],
+      "computed_resource_claim": {
+       "is_unified_memory": false,
+       "offload_layers": null,
+       "total_layers": null,
+       "ram": null,
+       "vram": {
+        "0": 38654705664,
+        "1": 38654705664,
+        "2": 38654705664,
+        "3": 38654705664
+       },
+       "tensor_split": null,
+       "vram_utilization": null
+      },
+      "download_progress": null,
+      "pid": 670034,
+      "main_launch_pid": 692304,
+      "ports": [],
+      "arguments": [],
+      "state": "running",
+      "state_message": ""
+     },
+     {
+      "worker_id": 293,
+      "worker_name": "gpucheck-1-0004",
+      "worker_ip": "10.0.0.205",
+      "worker_ifname": "enp131s0f0",
+      "total_gpus": 4,
+      "gpu_type": "cuda",
+      "gpu_indexes": [
+       0,
+       1,
+       2,
+       3
+      ],
+      "gpu_addresses": [],
+      "computed_resource_claim": {
+       "is_unified_memory": false,
+       "offload_layers": null,
+       "total_layers": null,
+       "ram": null,
+       "vram": {
+        "0": 38654705664,
+        "1": 38654705664,
+        "2": 38654705664,
+        "3": 38654705664
+       },
+       "tensor_split": null,
+       "vram_utilization": null
+      },
+      "download_progress": null,
+      "pid": 680121,
+      "main_launch_pid": 692304,
+      "ports": [],
+      "arguments": [],
+      "state": "running",
+      "state_message": ""
+     }
+    ]
+   },
+   "cluster_id": 1,
+   "owner_principal_id": 92,
+   "mounted_loras": []
+  }
+ ]
+}
