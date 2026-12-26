@@ -59,3 +59,13 @@
 - 线上 model176 实例2599，`save_decode_cache=true`，retention32768，
   warmup skip prefix，model ready=1。
 - 待用户给官方 key 后做官方侧质量题；其余可先本地/测试实例进行。
+
+## R1 状态补充（2026-12-27 07:30）
+
+- `save_decode_cache=false` A/B 已完成并回退：931,218 tokens→101.13s，与基线按长度折算
+  （约101.2s）无差别；PP5 `memory.free` 前后2449 MiB。当前实例2599，`save_decode_cache=true`。
+- 已从当前6节点本地卷收集新编译的 Triton cache 并合并到 union（4163 files/197 MiB），
+  重新分发到12个候选节点本地卷；NFS种子为
+  `/root/Models/_gpustack/triton_seed_ling33_20261227_r3.tar`。下一次换节点重启可验证
+  首条1M是否不再出现 `kda_gate_fwd_kernel` JIT。
+- 仍在等待官方 API key 才能跑质量评测的官方侧；本地题集/评分器可先行。
