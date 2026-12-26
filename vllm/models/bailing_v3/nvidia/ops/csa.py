@@ -398,6 +398,12 @@ class LingCSAIndexer(nn.Module):
             and self.max_decode_blocks <= 65536
             and is_deep_gemm_supported()
         )
+        self.use_sm80_prefill = (
+            current_platform.is_device_capability_family(80)
+            and not self.use_fused_csa
+            and (self.n_heads, self.head_dim, self.ratio, self.budget)
+            == (32, 128, 4, 2048)
+        )
         if self.ratio <= 1 or self.budget <= 0 or self.budget % self.ratio:
             raise ValueError(
                 "Ling CSA requires a positive token budget divisible by r > 1"
@@ -738,6 +744,23 @@ class LingCSAIndexer(nn.Module):
                 )
 
                 csa_prefill_indices(
+                    query[start:end],
+                    weights[start:end],
+                    cached,
+                    tables[req],
+                    compressed.storage_block_size,
+                    prefix,
+                    self.ratio,
+                    self.budget,
+                    self.topk_indices_buffer[start:end],
+                )
+                continue
+            if self.use_sm80_prefill and not reference:
+                from vllm.models.bailing_v3.nvidia.ops.csa_prefill_sm80 import (
+                    csa_prefill_indices_sm80,
+                )
+
+                csa_prefill_indices_sm80(
                     query[start:end],
                     weights[start:end],
                     cached,
