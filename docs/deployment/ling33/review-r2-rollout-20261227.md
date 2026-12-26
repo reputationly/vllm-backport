@@ -1,3 +1,6 @@
+> 注：本文件写出后 review 发现 retention env 不被识别、warmup 被 Mooncake 缓存跳过。本文相关结论已由
+> [review-r2-followup-20261227.md](review-r2-followup-20261227.md) 修正，请以后续文件为准。
+
 # Ling 3.3 第二轮 review 配置升级记录（2026-12-27）
 
 ## 镜像与推送

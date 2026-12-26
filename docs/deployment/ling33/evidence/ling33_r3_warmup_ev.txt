@@ -1,0 +1,11 @@
+(APIServer pid=1) INFO 12-27 06:33:58 [entry.py:134] Startup warmup: prefilling 131072 random tokens
+(Worker_PP0_TP0 pid=260) WARNING 12-27 06:33:58 [jit_monitor.py:143] Triton kernel JIT compilation during inference: chunk_gated_delta_rule_fwd_kernel_h_blockdim64. This causes a latency spike; consider extending warmup to cover this shape/config.
+(Worker_PP0_TP0 pid=260) WARNING 12-27 06:33:58 [jit_monitor.py:143] Triton kernel JIT compilation during inference: store_cache_checkpoints_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(Worker_PP0_TP0 pid=260) WARNING 12-27 06:33:58 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _store_qsa_rows_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(Worker_PP0_TP0 pid=260) WARNING 12-27 06:33:58 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _csa_mqa_prefill_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(Worker_PP0_TP0 pid=260) WARNING 12-27 06:33:58 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _fill_num_accepted_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(Worker_PP0_TP0 pid=260) WARNING 12-27 06:34:10 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _post_update_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(Worker_PP0_TP0 pid=260) WARNING 12-27 06:34:10 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _scatter_num_accepted_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(Worker_PP0_TP0 pid=260) WARNING 12-27 06:34:10 [jit_monitor.py:143] Triton kernel JIT compilation during inference: postprocess_mamba_fused_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(APIServer pid=1) INFO 12-27 06:34:11 [entry.py:150] Startup warmup finished in 12.9s
+(Worker_PP0_TP0 pid=260) WARNING 12-27 06:36:57 [jit_monitor.py:143] Triton kernel JIT compilation during inference: kda_gate_fwd_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
