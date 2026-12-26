@@ -1,0 +1,207 @@
+# Ling-3.3-flash on A100 (SM80) — v0.35-a100 适配记录
+
+日期：2026-12-26。分支：`ling33-a100`（从 `port/v0.35.0-a100` @ `1d9c0f28ce` 拉出）。
+代码 worktree：`.agents/worktrees/ling33-a100`。
+
+## 结论
+
+- 在 **6 台 4×A100-PCIE-40GB（共 24 卡）** 上加载真实权重并跑通 API。
+- **TP4 × PP6，`--nnodes 6`**，每个节点是一个 PP stage；6 台均以维护模式独占。
+- 权重 527.7 GiB（53 个分片）加载成功；PP0 报告 `Model loading took 20.67 GiB`。
+- KV cache（`gpu-memory-utilization=0.92`，`max-model-len=32768`，`kv-cache-dtype=auto`）：
+  `Available KV cache memory 13.29 GiB`、`GPU KV cache size 1,274,917 tokens`、
+  `Maximum concurrency for 32,768 tokens per request: 38.91x`。
+- 使用 **`FULL_DECODE_ONLY` CUDA graph** 后，单请求输出约 22–26 tok/s，c=4 约 73–80 tok/s。
+  同样配置 `--enforce-eager` 时单请求只有 ~4.6 tok/s（见下）。
+- 真实权重文本、稀疏长上下文（26,039 prompt tokens）和图片输入均通过；详见「验证」。
+- 这是 **可运行的适配与测试结论**，尚未做生产级通用性评测（见「限制」）。
+
+## 使用的 6 台节点
+
+`ssh m` 上通过 GPUStack API 选出的 6 台 ready 且无 vLLM 实例的 A100 节点（4×A100-PCIE-40GB，GPU 仅 4 MiB、
+CPU 可用内存约 170–172 GiB）。测试期间把它们的 GPUStack `maintenance` 置为开启，备份在
+`m:/root/ling33_workers_backup_20261226-142638.json`。
+
+| rank | ssh 别名 | GPUStack worker 名 | 管理网 IP |
+|---:|---|---|---|
+| 0 | `newapi-A100-0004` | `newapi-A100-0004` | 10.0.0.52 |
+| 1 | `newapi-A100-0038` | `newapi-A100-0038` | 10.0.0.101 |
+| 2 | `newapi-A100-0051` | `newapi-A100-0051` | 10.0.0.106 |
+| 3 | `newapi-gpucheck-0003` | `gpucheck-1-0003` | 10.0.0.129 |
+| 4 | `newapi-gpucheck-0004` | `gpucheck-1-0004` | 10.0.0.205 |
+| 5 | `newapi-gpucheck-0005` | `gpucheck-1-0005` | 10.0.0.226 |
+
+另 4 台 idle A100 都带故障并处于 maintenance，未使用：0009（RDMA/Mooncake 异常）、0040（Xid 79 掉卡）、
+0054（死机）、gpucheck-0010（mlx5_3 CRC）。
+
+网卡：管理网 `enp131s0f0`。RoCE 环测只有 **mlx5_0 / mlx5_2** 双向可通，mlx5_1/mlx5_3 100% loss，
+因此启动环境使用 `NCCL_IB_HCA=mlx5_0,mlx5_2`、`NCCL_IB_GID_INDEX=3`。
+
+镜像使用现成 **v035** 镜像：
+
+```
+crpi-xzr81d0490mc3794.cn-shanghai.personal.cr.aliyuncs.com/reputationly/vllm-backport:arm64-sm80-v035-20261223-2257-1d9c0f28
+```
+
+（Python 3.14 / torch 2.14 / vLLM 0.35.0）。没有重建镜像：把镜像里的
+`/usr/local/lib/python3.14/dist-packages/vllm`（440M，含 9 个 `.so`）拷出来后叠加本仓 `vllm/` 源码，
+放在 NFS：`/root/Models/_ling33_test/vllm`，容器里用 `-v ...:.../vllm:ro` 覆盖。Triton 编译缓存
+持久化在每台节点本地 `/root/ling33_test/triton_r<rank>/`（挂到容器的 `/root/.triton`）。
+
+## 代码改动
+
+基线 `port/v0.35.0-a100` @ `1d9c0f28ce`，4 个代码提交：
+
+| commit | 内容 |
+|---|---|
+| `95aef5d07b` | 移植上游 `3e2f60fe7a` **Bailing V3 重构**（KDA 优化/C-SA 前置、权重/量化逻辑拆分，代码移动到 `vllm/models/bailing_v3/`） |
+| `e811d651eb` | 移植上游 `14ba2347ad` **Ling 3.3 Flash CSA + MLA DSpark 支持**（含 `w_kc`/`w_vc`→`kv_b_proj` 合并、`layer_types`、1M context config） |
+| `043ff33bcd` | **A100/v0.35 兼容层**：移植旧 A100 线的 `TRITON_MLA_SPARSE` 后端 + Triton sparse MLA kernel + `fp8_sm80` LUT；新增 backend enum 与 CUDA MLA backend 优先级；补 `GDNAttentionMetadata.convolve_decodes_separately` 默认字段；去掉 v0.35 没有的 `create_conv_temporal_state_spec()` KDA kv-cache override |
+| `1ea792bddb` | **SM80 CSA indexer 修复**：`_score_paged_keys` 的 query/key FP8 用 `fp8_sm80` e4m3→bf16 LUT 解码，避开 A100 Triton 不支持 `fp8e4nv` 类型的问题；ruff 修复 |
+
+关键点：
+
+- A100 没有原生 FP8 Tensor Core，Ling 3.3 的 block-FP8 权重由 **Marlin** 走 W8A16；
+  需要 `--moe-backend marlin`。GPUStack 现网 qwen4 的 A100 部署用的也是 marlin。
+- 上游 Ling 3.3 的 sparse MLA 只对 H100/H200 (SM90) / B300 验证。A100 上的 `FLASH_ATTN_MLA_SPARSE`、
+  `FLASHMLA_SPARSE`、`FLASHINFER_MLA_SPARSE_*` 的 `supports_compute_capability` 都是 90/100/120，
+  所以 SM80 上必须追加 `TRITON_MLA_SPARSE`（从旧 A100 线的 `minimax-m31-a100` 移植）。
+  实际启动日志显示 9 个 1/8 层的 full-attention 都选中了 `TRITON_MLA_SPARSE`，63 个 KDA 层走 `GDN_ATTN`，
+  indexer 使用 `LING_CSA_INDEXER`（raw + compressed 两个 cache）。
+- SM80 Triton 不能编译 `fp8e4nv`。仓库旧 A100 线已有 `vllm/v1/attention/ops/fp8_sm80.py`
+  （e4m3 编解码 LUT），我们把它和 kernel 一起移植，并让 CSA decode 的 query **和** key 都走 LUT 解码。
+- `--block-size 128` 会被 vLLM 自动提高到 1024（“ensure attention page size >= mamba page size”），
+  KV cache group 为 9 组（8 个 1024-token 组 + 1 个 4-token 组，按 LCM 取 1024）；日志：
+  `kv cache group sizes (1024, 1024, 1024, 1024, 1024, 1024, 1024, 4, 1024)`。
+- DSpark 的 MLA draft 代码已随上游提交合入，但本机没有 `Ling-3.3-flash-dspark` 权重，未验证。
+
+## 启动
+
+每台的脚本在 `docs/deployment/ling33/launch_rank.sh`（与集群上 `/root/Models/_ling33_test/launch_rank.sh` 一致）。
+在一台能 ssh 到 6 台节点的机器上：
+
+```bash
+for spec in "0 newapi-A100-0004" "1 newapi-A100-0038" "2 newapi-A100-0051" \
+            "3 newapi-gpucheck-0003" "4 newapi-gpucheck-0004" "5 newapi-gpucheck-0005"; do
+  set -- $spec
+  ssh "$2" "bash /root/Models/_ling33_test/launch_rank.sh $1"
+done
+```
+
+核心参数（省略环境变量）：
+
+```
+vllm serve /root/Models/Ling-3.3-flash \
+  --served-model-name ling-3.3-flash \
+  --tensor-parallel-size 4 --pipeline-parallel-size 6 \
+  --distributed-executor-backend mp \
+  --nnodes 6 --node-rank $RANK \
+  --master-addr 10.0.0.52 --master-port 42035 \
+  --host 0.0.0.0 --port 8000 \
+  --max-model-len 32768 --gpu-memory-utilization 0.92 \
+  --max-num-seqs 8 --max-num-batched-tokens 8192 --block-size 128 \
+  --disable-extensible-kv-cache \
+  --trust-remote-code --disable-custom-all-reduce \
+  --moe-backend marlin \
+  --enable-auto-tool-choice --reasoning-parser ling3 --tool-call-parser ling3 \
+  --compilation-config '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY"}' \
+  --distributed-timeout-seconds 3600 --cpu-distributed-timeout-seconds 3600
+```
+
+- rank 0 提供 API；rank 1–5 带 `--headless`。
+- **`--disable-extensible-kv-cache`** 是本次 smoke 的加速选择：v0.35 默认开启 extensible KV，
+  启动会先跑 8192-token 的 sizing warmup；在 A100 上每个 PP stage 要分别编译 KDA Triton autotune，
+  首次极慢（我们先用它跑了一次默认启动，确认卡在 Triton autotune 而非挂死）。最终测试为了尽快收敛关掉了它；
+  KV 容量仍由 profile + `0.92` 预算正常算出（13.29 GiB）。要上生产可以在缓存已暖后去掉此参数。
+- `--enforce-eager` 没有使用；用 `mode=0 + FULL_DECODE_ONLY` 抓了 decode CUDA graph（capture sizes [1,2,4,8]）。
+  Eager 下同模型单请求仅 ~4.6 tok/s，Graph 后 ~22–26 tok/s。
+- 环境变量包含：`VLLM_HOST_IP`（各机 `enp131s0f0` IP）、`NCCL/GLOO_SOCKET_IFNAME=enp131s0f0`、
+  `NCCL_IB_HCA=mlx5_0,mlx5_2`、`NCCL_IB_GID_INDEX=3`、`NCCL_ALGO=Ring`、`NCCL_PROTO=Simple`、
+  `NCCL_CROSS_NIC=0`、`NCCL_IB_TIMEOUT=22`、`OMP_NUM_THREADS=8`、`VLLM_MAX_STOP_STRINGS=64` 等（完整见脚本）。
+- 不挂 Mooncake，不挂 `MOONCAKE_CONFIG_PATH`；`mooncake_client` 容器未动。
+
+覆盖层重建（供复现）：
+
+```bash
+# 本地：打源码 tar（只含 py/资产，.so 来自基础镜像）
+tar czf /tmp/vllm_ling33_src.tar.gz --exclude='__pycache__' vllm
+# m:/root/Models/_ling33_test/vllm_src.tar.gz 同步给各 node
+# 每个 node（或先做一份放 NFS）：
+docker create --name ling33_cp <v035 镜像>
+docker cp ling33_cp:/usr/local/lib/python3.14/dist-packages/vllm /root/ling33_test/vllm
+docker rm ling33_cp
+tar xzf /root/Models/_ling33_test/vllm_src.tar.gz -C /root/ling33_test
+```
+
+## 验证结果
+
+### 文本/推理
+
+真实权重、`enable_thinking=false`：
+
+| prompt | 输出 | 备注 |
+|---|---|---|
+| `1+1=? Answer with just the number.` | `2` / `1+1=2` | 两次一致 |
+| `9.11 和 9.9 哪个大？` | `9.9` | |
+| `用三句话解释什么是前缀缓存。` | 语义正确的三段中文 | 71 输出 token，耗时 2.59s |
+
+- `enable_thinking=true` 时 `--reasoning-parser ling3` 会把思考内容放到 `message.reasoning`，最终答案在 `content`；
+  已核对 9.11 vs 9.9 返回 `9.9`。
+- **26,039 prompt tokens** 的长上下文（约 26k 重复英文 + 问题）返回 `4`；整次请求 8.35s。
+  触发的是非 dense 的 CSA top-k 路径（`index_topk=2048`、`ratio=4`；阈值 ~2052 tokens）。
+- 文本 smoke 的中间输出中 `1+1`、9.9、前缀缓存解释、多步水池题都正常；思维链模式下未跑到 500 token 的最终答案就
+  截断到 max_tokens，属于测试参数问题，不是模型错误。
+- 4k/26k prompt 走 CSA 稀疏路径，返回正确 `4`，没有崩溃。
+
+### 图片
+
+用一张 224×224 的红底 + 白方块 + 蓝圆心的图片，`--language-model-only` 关闭后的完整多模态服务
+（`--enable-auto-tool-choice --reasoning-parser ling3 --tool-call-parser ling3`）：
+
+```
+Describe this image: what colors and shapes do you see?
+→ "A red square background with a white square centered inside it,
+    and a blue circle centered within the white square."
+```
+
+服务日志有 `Application startup complete`，LLM 文本和图片均在同一完整服务上验证。视频未测试。
+
+### 性能（`perf_probe.py`，`enable_thinking=false`，输出 64 token/请求，各 8 请求，0 error）
+
+| 并发 | 总 wall | 输出吞吐 | TTFT p50 | TPOT p50 |
+|---:|---:|---:|---:|---:|
+| 1 | 17.72 s | 25.95 tok/s | 0.531 s | 29.8 ms |
+| 4 | 6.28 s | 73.38 tok/s | 0.870 s | 39.3 ms |
+
+- 数据文件：`evidence/perf_multimodal_nothink.json`（完整多模态配置，图+文服务，thinking 关闭）；
+  `evidence/perf_text_graph.json`（text-only 配置，thinking 默认开；probe 计的是 `content`/`reasoning_content`，数值略高但不含思考字段）。
+- Eager 对照（text-only 配置、同一单请求 streaming，`max_tokens=128`）：4.57 tok/s、TTFT 0.559s；
+  开启 `FULL_DECODE_ONLY` 后同一请求：21.66 tok/s、TTFT 0.564s。两者都是单请求近似；详细比较建议用同一 probe。
+- `--disable-extensible-kv-cache` 下 KV cache 13.29 GiB；text-only 时 13.99 GiB。实际 `--max-model-len 32768`。
+- 启动耗时（缓存暖后）：真实权重加载 223–431 s（NFS 读，取决于 page cache），
+  `init engine (profile, create kv cache, warmup model)` 24–30 s；Graph capture 1–2 s，0.08 GiB。
+
+### 单元测试（本地 CPU）
+
+```
+pytest tests/models/bailing_v3/test_csa.py tests/models/bailing_v3/test_kda.py \
+       tests/model_executor/test_bailing_mrope.py -q
+# 20 passed, 25 skipped
+pytest tests/test_config.py -q -k breakable_cudagraph_platform_default
+# 19 passed
+```
+
+上游新增的 `tests/transformers_utils/test_bailing_moe_v3_vl_config.py` 依赖 `tests.config_utils`
+（v0.35 分支没有这个单测模块），没有作为通过项。
+
+## 限制与后续
+
+1. **1M 上下文未实测**。当前 `--max-model-len 32768`；26k prompt 已验证。KV 容量 1,274,917 tokens，
+   说明在 6 台 24×40GB 上供单条 32k 路径仍有余量，但 1M 还需要单独启动 + needle 验证。
+2. **只验证了 text + 单图**；视频/多图/Tool calling 的实际请求没跑（parser 配置已启用）。
+3. **DSpark 未验证**（缺 draft 权重）；无 MTP 权重，未使用 spec decode。
+4. **未重建正式镜像**：当前是 v035 镜像 + NFS overlay。生产化需要按 A100 SOP 把 overlay 变不可变 image，
+   跑官方测试、压测、清理维护位。
+5. 未做 GSM8K/模型精度 eval；只做了小规模 smoke + 长上下文答案。
+6. 测试完收尾：停 6 个 `ling33-tp4pp6-r*` 容器；把 6 台 GPUStack worker 的 `maintenance` 从备份恢复；
+   测试期间把 `mooncake_client` 留在原样，没停。

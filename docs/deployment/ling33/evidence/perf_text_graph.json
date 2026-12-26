@@ -1,0 +1,31 @@
+{
+ "model": "ling-3.3-flash",
+ "levels": [
+  {
+   "concurrency": 1,
+   "requests": 8,
+   "errors": 0,
+   "wall_s": 19.109,
+   "output_tokens_per_s": 26.79,
+   "ttft_mean": 0.5254,
+   "ttft_p50": 0.5251,
+   "tpot_mean": 0.0296,
+   "tpot_p50": 0.0295,
+   "total_mean": 2.3885,
+   "total_p50": 2.3836
+  },
+  {
+   "concurrency": 4,
+   "requests": 8,
+   "errors": 0,
+   "wall_s": 6.387,
+   "output_tokens_per_s": 80.16,
+   "ttft_mean": 0.8231,
+   "ttft_p50": 0.8376,
+   "tpot_mean": 0.0375,
+   "tpot_p50": 0.0371,
+   "total_mean": 3.1828,
+   "total_p50": 3.1793
+  }
+ ]
+}
