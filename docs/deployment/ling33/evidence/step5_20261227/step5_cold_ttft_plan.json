@@ -1,0 +1,53 @@
+{
+ "entries": [
+  {
+   "target_tokens": 16384,
+   "salt": "optv2-len16k",
+   "units": 10123,
+   "raw_tokens": 16391,
+   "chars": 20324
+  },
+  {
+   "target_tokens": 32768,
+   "salt": "optv2-len32k",
+   "units": 20243,
+   "raw_tokens": 32764,
+   "chars": 40572
+  },
+  {
+   "target_tokens": 65536,
+   "salt": "optv2-len64k",
+   "units": 40523,
+   "raw_tokens": 65533,
+   "chars": 81144
+  },
+  {
+   "target_tokens": 131072,
+   "salt": "optv2-len128k",
+   "units": 80763,
+   "raw_tokens": 131074,
+   "chars": 161634
+  },
+  {
+   "target_tokens": 262144,
+   "salt": "optv2-len256k",
+   "units": 161722,
+   "raw_tokens": 262124,
+   "chars": 323516
+  },
+  {
+   "target_tokens": 524288,
+   "salt": "optv2-len512k",
+   "units": 323375,
+   "raw_tokens": 524253,
+   "chars": 646811
+  },
+  {
+   "target_tokens": 786432,
+   "salt": "optv2-len768k",
+   "units": 485221,
+   "raw_tokens": 786447,
+   "chars": 970553
+  }
+ ]
+}

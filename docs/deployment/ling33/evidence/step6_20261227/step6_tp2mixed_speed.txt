@@ -1,0 +1,18 @@
+=== TP2 mixed c=1 r=1
+{"concurrency": 1, "requests": 1, "wall_seconds": 21.67, "mean_decode_token_s": 38.2, "mean_wall_token_s": 37.06, "aggregate_completion_tokens_per_s": 37.06, "accepted_tokens_per_draft_step": 0.861, "tokens_per_draft_step_incl_bonus": 1.861, "acceptance_rate": 0.172, "metrics_delta": {"drafts": 432.0, "draft_tokens": 2160.0, "accepted_tokens": 372.0, "verified_tokens": 2160.0}}
+=== TP2 mixed c=1 r=2
+{"concurrency": 1, "requests": 1, "wall_seconds": 22.39, "mean_decode_token_s": 40.06, "mean_wall_token_s": 38.95, "aggregate_completion_tokens_per_s": 38.94, "accepted_tokens_per_draft_step": 0.951, "tokens_per_draft_step_incl_bonus": 1.951, "acceptance_rate": 0.19, "metrics_delta": {"drafts": 447.0, "draft_tokens": 2235.0, "accepted_tokens": 425.0, "verified_tokens": 2235.0}}
+=== TP2 mixed c=1 r=3
+{"concurrency": 1, "requests": 1, "wall_seconds": 23.44, "mean_decode_token_s": 39.1, "mean_wall_token_s": 38.14, "aggregate_completion_tokens_per_s": 38.13, "accepted_tokens_per_draft_step": 0.904, "tokens_per_draft_step_incl_bonus": 1.904, "acceptance_rate": 0.181, "metrics_delta": {"drafts": 470.0, "draft_tokens": 2350.0, "accepted_tokens": 425.0, "verified_tokens": 2350.0}}
+=== TP2 mixed c=4 r=1
+{"concurrency": 4, "requests": 4, "wall_seconds": 28.82, "mean_decode_token_s": 32.15, "mean_wall_token_s": 31.36, "aggregate_completion_tokens_per_s": 117.96, "accepted_tokens_per_draft_step": 0.954, "tokens_per_draft_step_incl_bonus": 1.954, "acceptance_rate": 0.191, "metrics_delta": {"drafts": 1742.0, "draft_tokens": 8710.0, "accepted_tokens": 1662.0, "verified_tokens": 8710.0}}
+=== TP2 mixed c=4 r=2
+{"concurrency": 4, "requests": 4, "wall_seconds": 29.03, "mean_decode_token_s": 32.06, "mean_wall_token_s": 31.28, "aggregate_completion_tokens_per_s": 118.3, "accepted_tokens_per_draft_step": 0.892, "tokens_per_draft_step_incl_bonus": 1.892, "acceptance_rate": 0.221, "metrics_delta": {"drafts": 1817.0, "draft_tokens": 7325.0, "accepted_tokens": 1620.0, "verified_tokens": 7325.0}}
+=== TP2 mixed c=4 r=3
+{"concurrency": 4, "requests": 4, "wall_seconds": 29.33, "mean_decode_token_s": 32.28, "mean_wall_token_s": 31.46, "aggregate_completion_tokens_per_s": 115.46, "accepted_tokens_per_draft_step": 0.905, "tokens_per_draft_step_incl_bonus": 1.905, "acceptance_rate": 0.225, "metrics_delta": {"drafts": 1779.0, "draft_tokens": 7159.0, "accepted_tokens": 1610.0, "verified_tokens": 7159.0}}
+=== TP2 mixed c=8 r=1
+{"concurrency": 8, "requests": 8, "wall_seconds": 33.28, "mean_decode_token_s": 27.39, "mean_wall_token_s": 26.71, "aggregate_completion_tokens_per_s": 199.14, "accepted_tokens_per_draft_step": 0.819, "tokens_per_draft_step_incl_bonus": 1.819, "acceptance_rate": 0.306, "metrics_delta": {"drafts": 3645.0, "draft_tokens": 9759.0, "accepted_tokens": 2986.0, "verified_tokens": 9759.0}}
+=== TP2 mixed c=8 r=2
+{"concurrency": 8, "requests": 8, "wall_seconds": 33.5, "mean_decode_token_s": 27.1, "mean_wall_token_s": 26.41, "aggregate_completion_tokens_per_s": 196.83, "accepted_tokens_per_draft_step": 0.828, "tokens_per_draft_step_incl_bonus": 1.828, "acceptance_rate": 0.266, "metrics_delta": {"drafts": 3608.0, "draft_tokens": 11227.0, "accepted_tokens": 2989.0, "verified_tokens": 11227.0}}
+=== TP2 mixed c=8 r=3
+{"concurrency": 8, "requests": 8, "wall_seconds": 37.34, "mean_decode_token_s": 27.11, "mean_wall_token_s": 26.46, "aggregate_completion_tokens_per_s": 180.54, "accepted_tokens_per_draft_step": 0.825, "tokens_per_draft_step_incl_bonus": 1.825, "acceptance_rate": 0.264, "metrics_delta": {"drafts": 3696.0, "draft_tokens": 11567.0, "accepted_tokens": 3048.0, "verified_tokens": 11567.0}}

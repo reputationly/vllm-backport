@@ -1,0 +1,4 @@
+=== TP2 mixed optv2-s2-queuefix-pass1
+{"prompt_tokens": 967841, "completion_tokens": 736, "finish_reason": "stop", "ttft_s": 54.17, "total_s": 72.04, "accepted_tokens_per_draft": 1.0136612021857923, "tokens_per_draft_step_incl_bonus": 2.0136612021857925, "metrics_delta": {"drafts": 366.0, "draft_tokens": 1830.0, "accepted_tokens": 371.0, "verified_tokens": 1830.0}}
+=== TP2 mixed optv2-s2-queuefix-pass2
+{"prompt_tokens": 968073, "completion_tokens": 593, "finish_reason": "stop", "ttft_s": 54.09, "total_s": 68.23, "accepted_tokens_per_draft": 1.055363321799308, "tokens_per_draft_step_incl_bonus": 2.055363321799308, "metrics_delta": {"drafts": 289.0, "draft_tokens": 1445.0, "accepted_tokens": 305.0, "verified_tokens": 1445.0}}

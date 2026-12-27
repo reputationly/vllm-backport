@@ -1,0 +1,4 @@
+=== TP4 optv2-s2-queuefix-pass1
+{"prompt_tokens": 967841, "completion_tokens": 543, "finish_reason": "stop", "ttft_s": 68.26, "total_s": 78.48, "accepted_tokens_per_draft": 1.0223048327137547, "tokens_per_draft_step_incl_bonus": 2.0223048327137545, "metrics_delta": {"drafts": 269.0, "draft_tokens": 1345.0, "accepted_tokens": 275.0, "verified_tokens": 1345.0}}
+=== TP4 optv2-s2-queuefix-pass2
+{"prompt_tokens": 968073, "completion_tokens": 602, "finish_reason": "stop", "ttft_s": 67.11, "total_s": 78.44, "accepted_tokens_per_draft": 1.023489932885906, "tokens_per_draft_step_incl_bonus": 2.023489932885906, "metrics_delta": {"drafts": 298.0, "draft_tokens": 1490.0, "accepted_tokens": 305.0, "verified_tokens": 1490.0}}
