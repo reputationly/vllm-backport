@@ -103,5 +103,6 @@ Evidence at decision time (2026-12-27):
 - Plan details: `quality-performance-plan-20261227.md`.
 - Eval sets, runners and raw/scored official + self results:
   `eval/README.md`, `eval/results/comparison_20261227.md`.
-- Commit trail includes `1621e56938`, `e637?`, `a208cc4361`, `ae8cc341d6`,
-  `cdca8a5e4f`; latest commits are in git history for this branch.
+- Key commits: `1621e56938` (plan + savefalse A/B), `a208cc4361` (PP aux-relay
+  flag), `ae8cc341d6` (DSpark evidence), `cdca8a5e4f` (determinism evidence),
+  `3580c83dc9` (this closure).
