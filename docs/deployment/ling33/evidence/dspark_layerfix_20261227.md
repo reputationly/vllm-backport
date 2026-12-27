@@ -36,3 +36,21 @@ or exceeds the model-card range. The original long-form prompt remains ~1.9
 prompt-distribution specific or a remaining bug; **no layer-by-layer reference
 comparison yet**. 1M/external-hit acceptance after the id fix, no-DSpark c4/c8
 baseline, capacity, and complete IFEval541x3 remain pending. test13 left running.
+
+## Additional results (same round)
+
+- 1M-windowed DSpark test13 capacity from startup log:
+  `Available KV cache memory: 7.3 GiB`, `GPU KV cache size: 1,189,276 tokens`,
+  `Maximum concurrency for 1,048,576 tokens/request: 1.13x`.
+- No-DSpark production baseline (same model/hardware, original prompt, temp0;
+  production uses block128 not block1152, so not an exact same-config control):
+  c4 aggregate92.06 tok/s, c8 aggregate160.70 tok/s. DSpark at c4 was136.30,
+  c8 was164.28 in this same prompt. That suggests c4 benefit (~1.48x) but c8
+  only ~1.02x, close to parity -> high-concurrency value unclear.
+- Constructor-level test `test_ling_draft_attention_sets_window_for_cache_allocation`
+  plus cross-window eviction/reuse test
+  `test_ling_dspark_window_crossing_keeps_live_tail_and_reuses_freed_head` added;
+  both pass. The cross-window test drives 1152 blocks past the 2053 window,
+  checks old head eviction, live tail retained, and freed head reused.
+- Still not done: 1M/external-hit acceptance after layer fix, exact same-config
+  no-DSpark control, full IFEval541x3, and per-layer reference comparison.
