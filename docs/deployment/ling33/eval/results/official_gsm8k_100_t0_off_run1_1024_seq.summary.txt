@@ -1,0 +1,5 @@
+{"dataset": "gsm8k", "n": 100, "correct": 97, "accuracy": 0.97, "errors": 0, "thinking": "off", "output": "results/official_gsm8k_100_t0_off_run1_1024_seq.jsonl"}
+
+real	2m18.481s
+user	0m0.961s
+sys	0m0.078s

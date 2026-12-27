@@ -32,3 +32,5 @@ the truncation reason for the superseding 2048 run.
 `set_timer(seconds=1200)`, `convert_units(2.5,kg,lb)` and
 `create_reminder(2026-12-28T09:00:00)`).  `name_used=10`, errors=0, finish
 reason `tool_calls` for all.  Official side still not run (no API key).
+
+Official comparison results are now in `comparison_20261227.md` (same fixed sets; official key removed after the run).

@@ -104,3 +104,37 @@
 - 本轮自建结果：**10/10 通过**（函数名与每个必填参数都匹配），10/10 finish 为
   `tool_calls`，0 error，没有 reasoning tokens。官方侧仍无法跑（缺 API key）。
 - 仍是一轮、无官方对照；不要把这当作官方/自建能力差异。
+
+## R5：官方同题结果（alice? no - official API; key used and removed）
+
+用用户 2026-12-27 提供的临时 key 跑了官方 `https://api.ant-ling.com/v1` / `Ling-3.3-flash`。
+同一题面、body、temperature=0、顶层 `enable_thinking=false`；双方都是 0 reasoning tokens，
+per-question prompt_tokens 完全一致（GSM8K 平均120、IFEval平均68.6）。官方 key 已在测试后
+从两台机器删除，未进入 repo。
+
+| 数据集 | 自建 | 官方 | 备注 |
+|---|---:|---:|---|
+| GSM8K 100 | **98/100 (98%)** | **97/100 (97%)** | 自建max_tokens768；官方1024（768的run有1个length截断）；自建错119/1042，官方1024错119/623/1042；官方两次有效run都97但错题不同（768那次错1105） |
+| IFEval 50 strict | prompt **78% (39/50)**，instruction **84.72% (61/72)** | prompt **86% (43/50)**，instruction **90.28% (65/72)** | 均2048；官方1条length但该条仍通过检查；逐题在于6道有差异（official胜5、自建胜1） |
+| 工具调用10 | **10/10** | **10/10** | 官方 concurrency2 首次有两个 HTTP 429，不是模型失败；concurrency1 重试10/10、0 error |
+
+平均请求延迟（同 concurrency4，client wall clock）：GSM8K 自建12.5s vs 官方1.5s；
+IFEval 自建20.0s vs 官方3.25s。官方对短输出任务快得多；网络/负载/版本未控制，
+不能当硬件基准。平均 completion tokens：GSM8K 自建274.9 vs 官方268.7，
+IFEval 自建472.6 vs 官方500.1（没有用显著更短输出来刷分）。
+
+**结论**：GSM8K 持平（1题差，且两边都有 temp0 不稳定）；工具调用持平；
+IFEval 官方在这50题高8个百分点（prompt-level），自建在这组题上弱一些。
+样本只有50/100题、单次run、thinking off，不能延伸成“智力”结论；官方也在测试中
+出现temperature0 run间错题变化。完整逐题 result 在 `eval/results/`，汇总表
+`eval/results/comparison_20261227.md`。
+
+## R5：DSpark 进展
+
+- 已从 HF 下载并 trans 到 m：`/root/Models/Ling-3.3-flash-dspark`
+  （draft_model.safetensors 12,857,353,806 bytes，sha256开头2381082e...；config/README/index齐全）。
+- 代码检查：vLLM v0.35 已有 `LingV3ForCausalLMDSparkMLA`；但
+  `BailingMoeV3Model.supports_aux_hidden_states_over_pp` 没设（默认False），
+  DSpark+PP6 启动会被 `verify_supports_aux_hidden_states_over_pp` 拒绝。
+  同时 DSpark 的 target_layer_ids=[55,63,71] 跨 PP4/PP5，需要把 PP5 的层挪到 PP0
+  才能给 draft（约3.2GB/卡）腾显存。尚未改代码/启测试实例。

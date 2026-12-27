@@ -1,0 +1,5 @@
+{"dataset": "ifeval", "n": 50, "errors": 0, "thinking": "off", "output": "results/official_ifeval_50_t0_off_run1_2048.jsonl"}
+
+real	0m48.326s
+user	0m0.508s
+sys	0m0.088s
