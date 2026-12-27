@@ -17,6 +17,7 @@ from torch import nn
 
 from vllm.compilation.breakable_cudagraph import eager_break_during_capture
 from vllm.config import CUDAGraphMode
+from vllm.distributed import get_tp_group
 from vllm.forward_context import get_forward_context
 from vllm.model_executor.layers.layernorm import LayerNorm, RMSNorm
 from vllm.model_executor.layers.linear import ReplicatedLinear
@@ -770,6 +771,7 @@ class LingCSAIndexer(nn.Module):
                     self.ratio,
                     self.budget,
                     self.topk_indices_buffer[start:end],
+                    tp_group=get_tp_group(),
                 )
                 continue
             total_blocks = length // self.ratio

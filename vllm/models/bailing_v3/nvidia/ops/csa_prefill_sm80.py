@@ -10,6 +10,8 @@ E4M3 values in BF16, the dot product accumulates in FP32, and the head gates
 and key scales are applied inside the score kernel before the bounded top-k.
 """
 
+from typing import Any
+
 import torch
 
 import vllm.envs as envs
@@ -21,6 +23,18 @@ from vllm.utils.math_utils import round_up
 _TILE_R = 8
 _BLOCK_N = 64
 _K_TILES = 16
+
+
+def _row_shard(rows: int, tp_group: Any) -> tuple[int, int, list[int]] | None:
+    if tp_group is None:
+        return None
+    world_size = tp_group.world_size
+    if world_size <= 1 or rows < world_size:
+        return None
+    bounds = [rank * rows // world_size for rank in range(world_size + 1)]
+    sizes = [bounds[rank + 1] - bounds[rank] for rank in range(world_size)]
+    rank = tp_group.rank_in_group
+    return bounds[rank], bounds[rank + 1], sizes
 
 
 @triton.jit(do_not_specialize=["num_rows"])
@@ -104,6 +118,89 @@ def _csa_mqa_prefill_kernel(
         )
 
 
+def _select_prefill_blocks_sm80(
+    query: torch.Tensor,
+    weights: torch.Tensor,
+    keys: torch.Tensor,
+    key_scales: torch.Tensor,
+    complete: torch.Tensor,
+    width: int,
+    rows_per_chunk: int,
+    topk: int,
+) -> torch.Tensor:
+    rows, heads, dim = query.shape
+    device = query.device
+    zeros = torch.zeros(rows_per_chunk, device=device, dtype=torch.int32)
+    selected = torch.empty((rows, topk), device=device, dtype=torch.int32)
+    for lo in range(0, rows, rows_per_chunk):
+        hi = min(lo + rows_per_chunk, rows)
+        n = hi - lo
+        logits = torch.empty((n, width), device=device, dtype=torch.float32)
+        grid = (triton.cdiv(n, _TILE_R), triton.cdiv(width, _BLOCK_N * _K_TILES))
+        _csa_mqa_prefill_kernel[grid](
+            query[lo:hi],
+            keys,
+            key_scales,
+            weights[lo:hi],
+            complete[lo:hi],
+            logits,
+            query.stride(0),
+            query.stride(1),
+            keys.stride(0),
+            weights.stride(0),
+            weights.stride(1),
+            logits.stride(0),
+            n,
+            NUM_HEADS=heads,
+            HEAD_DIM=dim,
+            TILE_R=_TILE_R,
+            BLOCK_N=_BLOCK_N,
+            K_TILES=_K_TILES,
+            STAGES=2,
+            num_warps=4,
+        )
+        ops.top_k_per_row_prefill(
+            logits,
+            zeros[:n],
+            complete[lo:hi],
+            selected[lo:hi],
+            n,
+            logits.stride(0),
+            logits.stride(1),
+            topk,
+        )
+    return selected.sort(dim=-1).values
+
+
+def _write_prefill_indices(
+    out: torch.Tensor,
+    selected: torch.Tensor,
+    visible: torch.Tensor,
+    complete: torch.Tensor,
+    ratio: int,
+    topk: int,
+    token_width: int,
+    rows_per_chunk: int,
+) -> None:
+    device = out.device
+    rows = selected.shape[0]
+    members = torch.arange(ratio, device=device, dtype=torch.int32)
+    offsets = torch.arange(ratio - 1, device=device, dtype=torch.int32)
+    for lo in range(0, rows, rows_per_chunk):
+        hi = min(lo + rows_per_chunk, rows)
+        selected_chunk = selected[lo:hi]
+        visible_chunk = visible[lo:hi]
+        complete_chunk = complete[lo:hi]
+        tokens = (selected_chunk[:, :, None] * ratio + members).flatten(1)
+        tail = complete_chunk[:, None] * ratio + offsets
+        tail = tail.masked_fill(offsets[None, :] >= visible_chunk[:, None] % ratio, -1)
+        dense = csa_dense_indices(visible_chunk, token_width)
+        expanded = torch.cat((tokens, tail), dim=1)
+        out[lo:hi, :token_width].copy_(
+            torch.where((complete_chunk <= topk)[:, None], dense, expanded).int()
+        )
+
+
 def csa_prefill_indices_sm80(
     query: torch.Tensor,
     weights: torch.Tensor,
@@ -114,6 +211,7 @@ def csa_prefill_indices_sm80(
     ratio: int,
     budget: int,
     out: torch.Tensor,
+    tp_group: Any = None,
 ) -> None:
     """Fill ``out`` with Ling CSA token indices for one request's prefill chunk.
 
@@ -136,66 +234,34 @@ def csa_prefill_indices_sm80(
 
     blocks = (prefix + rows) // ratio
     keys, key_scales = gather_csa_keys(cache, block_table, page_size, blocks, dim)
-    # E4M3 values are exactly representable in BF16 and Triton on SM80 cannot
-    # even form the fp8e4nv type, so decode once through CUDA's cast.
-    query_bf16 = query.to(torch.bfloat16).contiguous()
-    keys_bf16 = keys.to(torch.bfloat16).contiguous()
-    weights = weights.contiguous()
-    key_scales = key_scales.contiguous()
-
     width = round_up(blocks, 64)
     max_logits_bytes = envs.VLLM_SPARSE_INDEXER_MAX_LOGITS_MB * 1024 * 1024
     rows_per_chunk = max(1, max_logits_bytes // (width * 4))
     topk = budget // ratio
-    members = torch.arange(ratio, device=device, dtype=torch.int32)
-    offsets = torch.arange(ratio - 1, device=device, dtype=torch.int32)
-    zeros = torch.zeros(rows_per_chunk, device=device, dtype=torch.int32)
+    shard = _row_shard(rows, tp_group)
+    if shard is None:
+        row_start, row_end = 0, rows
+    else:
+        row_start, row_end, sizes = shard
 
-    for lo in range(0, rows, rows_per_chunk):
-        hi = min(lo + rows_per_chunk, rows)
-        n = hi - lo
-        logits = torch.empty((n, width), device=device, dtype=torch.float32)
-        grid = (triton.cdiv(n, _TILE_R), triton.cdiv(width, _BLOCK_N * _K_TILES))
-        _csa_mqa_prefill_kernel[grid](
-            query_bf16[lo:hi],
-            keys_bf16,
-            key_scales,
-            weights[lo:hi],
-            complete[lo:hi],
-            logits,
-            query_bf16.stride(0),
-            query_bf16.stride(1),
-            keys_bf16.stride(0),
-            weights.stride(0),
-            weights.stride(1),
-            logits.stride(0),
-            n,
-            NUM_HEADS=heads,
-            HEAD_DIM=dim,
-            TILE_R=_TILE_R,
-            BLOCK_N=_BLOCK_N,
-            K_TILES=_K_TILES,
-            STAGES=2,
-            num_warps=4,
-        )
-        selected = torch.empty((n, topk), device=device, dtype=torch.int32)
-        ops.top_k_per_row_prefill(
-            logits,
-            zeros[:n],
-            complete[lo:hi],
-            selected,
-            n,
-            logits.stride(0),
-            logits.stride(1),
-            topk,
-        )
-        selected = selected.sort(dim=-1).values
-        visible_chunk = visible[lo:hi]
-        tokens = (selected[:, :, None] * ratio + members).flatten(1)
-        tail = complete[lo:hi, None] * ratio + offsets
-        tail = tail.masked_fill(offsets[None, :] >= visible_chunk[:, None] % ratio, -1)
-        dense = csa_dense_indices(visible_chunk, token_width)
-        expanded = torch.cat((tokens, tail), dim=1)
-        out[lo:hi, :token_width].copy_(
-            torch.where((complete[lo:hi] <= topk)[:, None], dense, expanded).int()
-        )
+    # E4M3 values are exactly representable in BF16 and Triton on SM80 cannot
+    # even form the fp8e4nv type, so decode once through CUDA's cast.
+    query_bf16 = query[row_start:row_end].to(torch.bfloat16).contiguous()
+    weights = weights[row_start:row_end].contiguous()
+    keys_bf16 = keys.to(torch.bfloat16).contiguous()
+    key_scales = key_scales.contiguous()
+    selected = _select_prefill_blocks_sm80(
+        query_bf16,
+        weights,
+        keys_bf16,
+        key_scales,
+        complete[row_start:row_end],
+        width,
+        rows_per_chunk,
+        topk,
+    )
+    if shard is not None:
+        selected = tp_group.all_gatherv(selected, dim=0, sizes=sizes)
+    _write_prefill_indices(
+        out, selected, visible, complete, ratio, topk, token_width, rows_per_chunk
+    )
