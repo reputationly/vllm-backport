@@ -1,0 +1,9 @@
+vllm:prefix_cache_queries_total{engine="0",model_name="ling33-dspark-test12"} 0.0
+vllm:prefix_cache_hits_total{engine="0",model_name="ling33-dspark-test12"} 0.0
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling33-dspark-test12"} 131071.0
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling33-dspark-test12"} 0.0
+{"prompt_tokens": 999085, "completion_tokens": 7, "ttf_s": 6.74, "total_s": 6.83, "needle": "523917", "depth": 0.5, "contains_needle": true, "content": "523917"}
+vllm:prefix_cache_queries_total{engine="0",model_name="ling33-dspark-test12"} 999085.0
+vllm:prefix_cache_hits_total{engine="0",model_name="ling33-dspark-test12"} 0.0
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling33-dspark-test12"} 1.130156e+06
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling33-dspark-test12"} 998784.0
