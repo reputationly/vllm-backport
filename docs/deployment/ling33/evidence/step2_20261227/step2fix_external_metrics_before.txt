@@ -1,0 +1,13 @@
+# HELP vllm:external_prefix_cache_queries_total External prefix cache queries from KV connector cross-instance cache sharing, in terms of number of queried tokens.
+# TYPE vllm:external_prefix_cache_queries_total counter
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling33-dspark-test27"} 131071.0
+# HELP vllm:external_prefix_cache_hits_total External prefix cache hits from KV connector cross-instance cache sharing, in terms of number of cached tokens.
+# TYPE vllm:external_prefix_cache_hits_total counter
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling33-dspark-test27"} 0.0
+# HELP vllm:prompt_tokens_cached_by_source_total Prefix-cache hit tokens by the cache tier that supplied them: device (local HBM), host (offloaded to DRAM), disk, p2p (transferred from another vLLM instance) or external_unspecified. Counted at admission; sums to vllm:prefix_cache_hits + vllm:external_prefix_cache_hits.
+# TYPE vllm:prompt_tokens_cached_by_source_total counter
+vllm:prompt_tokens_cached_by_source_total{engine="0",model_name="ling33-dspark-test27",source="device"} 0.0
+vllm:prompt_tokens_cached_by_source_total{engine="0",model_name="ling33-dspark-test27",source="host"} 0.0
+vllm:prompt_tokens_cached_by_source_total{engine="0",model_name="ling33-dspark-test27",source="p2p"} 0.0
+vllm:prompt_tokens_cached_by_source_total{engine="0",model_name="ling33-dspark-test27",source="disk"} 0.0
+vllm:prompt_tokens_cached_by_source_total{engine="0",model_name="ling33-dspark-test27",source="external_unspecified"} 0.0
