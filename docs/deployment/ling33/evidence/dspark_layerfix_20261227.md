@@ -54,3 +54,23 @@ baseline, capacity, and complete IFEval541x3 remain pending. test13 left running
   checks old head eviction, live tail retained, and freed head reused.
 - Still not done: 1M/external-hit acceptance after layer fix, exact same-config
   no-DSpark control, full IFEval541x3, and per-layer reference comparison.
+
+## 1M long-answer acceptance and exact no-DSpark baseline (follow-up)
+
+- Cold 1M-ish long prompt (salt dspark-layer-1m-a, max_tokens800):
+  prompt923490, completion800 (length), TTFT99.87s, total114.95s,
+  accepted/draft1.018, **AL 2.018** (396 drafts).
+- After restart with the same prefix b (local cache empty), identical prompt:
+  external_prefix_cache_hits_total increased by922752, TTFT6.83s, total21.74s,
+  completion800, accepted/draft1.043, **AL2.043** (391 drafts). So Mooncake
+  hit works for the layer-fixed model but acceptance stays ~2.0.
+- Exact same-config no-DSpark baseline (test baseline model199: same image,
+  block1152, gpu0.90, maxlen1M, retention34560, Mooncake prefix c; only no
+  speculative config):
+  c4 aggregate90.58 tok/s (mean wall23.11, mean decode23.62);
+  c8 aggregate176.26 tok/s (mean wall24.05, mean decode24.89).
+  Compare DSpark layer-fixed: c4 136.30 (1.50x), c8 164.28 (0.93x).
+  **High-concurrency c8 is slower with DSpark; c4 helps on this prompt.**
+- Still unresolved: original/long-form acceptance ~1.9-2.1 not ~3 despite
+  corrected layers and high GSM8K5.03/HumanEval5.62; no per-layer reference
+  comparison done. Full IFEval541x3 not done.
