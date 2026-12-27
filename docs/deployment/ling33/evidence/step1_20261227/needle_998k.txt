@@ -1,0 +1,1 @@
+{"prompt_tokens": 998404, "completion_tokens": 7, "ttf_s": 109.91, "total_s": 109.95, "needle": "593847", "depth": 0.5, "contains_needle": true, "content": "593847"}

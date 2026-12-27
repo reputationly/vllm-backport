@@ -1,0 +1,691 @@
+{
+ "mode": "named",
+ "thinking": "on",
+ "limit": 40,
+ "passed": 40,
+ "total": 40,
+ "seconds": 28.77,
+ "rows": [
+  {
+   "index": 0,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Paris",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 1.86,
+   "error": null
+  },
+  {
+   "index": 1,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "London",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 1.86,
+   "error": null
+  },
+  {
+   "index": 2,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Berlin",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 1.89,
+   "error": null
+  },
+  {
+   "index": 3,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Madrid",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.62,
+   "error": null
+  },
+  {
+   "index": 4,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Rome",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.28,
+   "error": null
+  },
+  {
+   "index": 5,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Lisbon",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.28,
+   "error": null
+  },
+  {
+   "index": 6,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Vienna",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.28,
+   "error": null
+  },
+  {
+   "index": 7,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Prague",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.36,
+   "error": null
+  },
+  {
+   "index": 8,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Warsaw",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.73,
+   "error": null
+  },
+  {
+   "index": 9,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Athens",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.73,
+   "error": null
+  },
+  {
+   "index": 10,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Dublin",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.12,
+   "error": null
+  },
+  {
+   "index": 11,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Oslo",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.23,
+   "error": null
+  },
+  {
+   "index": 12,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Stockholm",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.07,
+   "error": null
+  },
+  {
+   "index": 13,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Helsinki",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.5,
+   "error": null
+  },
+  {
+   "index": 14,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Copenhagen",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.5,
+   "error": null
+  },
+  {
+   "index": 15,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Amsterdam",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.28,
+   "error": null
+  },
+  {
+   "index": 16,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Brussels",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 1.87,
+   "error": null
+  },
+  {
+   "index": 17,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Zurich",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 1.87,
+   "error": null
+  },
+  {
+   "index": 18,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Geneva",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 1.87,
+   "error": null
+  },
+  {
+   "index": 19,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Budapest",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 1.86,
+   "error": null
+  },
+  {
+   "index": 20,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Bucharest",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 1.85,
+   "error": null
+  },
+  {
+   "index": 21,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Sofia",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 1.85,
+   "error": null
+  },
+  {
+   "index": 22,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Zagreb",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.44,
+   "error": null
+  },
+  {
+   "index": 23,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Ljubljana",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.88,
+   "error": null
+  },
+  {
+   "index": 24,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Bratislava",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.29,
+   "error": null
+  },
+  {
+   "index": 25,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Tallinn",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.71,
+   "error": null
+  },
+  {
+   "index": 26,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Riga",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.69,
+   "error": null
+  },
+  {
+   "index": 27,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Vilnius",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.97,
+   "error": null
+  },
+  {
+   "index": 28,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Reykjavik",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 4.76,
+   "error": null
+  },
+  {
+   "index": 29,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Luxembourg",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.39,
+   "error": null
+  },
+  {
+   "index": 30,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "New York",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.08,
+   "error": null
+  },
+  {
+   "index": 31,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Chicago",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.67,
+   "error": null
+  },
+  {
+   "index": 32,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Boston",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.76,
+   "error": null
+  },
+  {
+   "index": 33,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Seattle",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 4.98,
+   "error": null
+  },
+  {
+   "index": 34,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Denver",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.66,
+   "error": null
+  },
+  {
+   "index": 35,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Miami",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.63,
+   "error": null
+  },
+  {
+   "index": 36,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Dallas",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.72,
+   "error": null
+  },
+  {
+   "index": 37,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Phoenix",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 3.03,
+   "error": null
+  },
+  {
+   "index": 38,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Toronto",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 2.2,
+   "error": null
+  },
+  {
+   "index": 39,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Vancouver",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "finish_reason": "stop",
+   "seconds": 1.27,
+   "error": null
+  }
+ ],
+ "tool_strict": false
+}
