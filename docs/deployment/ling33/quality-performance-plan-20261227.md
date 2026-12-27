@@ -168,3 +168,19 @@ IFEval 官方在这50题高8个百分点（prompt-level），自建在这组题�
   embedding 共享/复制实现（或等上游支持）后再测 acceptance length/吞吐。未拿
   DSpark 进行任何生产流量；临时测试 model 已删除，model176仍 ready=1。不能根据
   GB300/SGLang 的 1.6x 外推 A100。
+
+## R7：temperature=0 复现性继续排查（batch-invariant 受阻）
+
+- 为验证 vLLM 的 `VLLM_BATCH_INVARIANT=1` 能否作为确定性方案，在临时实例（无 Mooncake、
+  prefix caching off；未动 model176）上测试。用当前生产参数启动失败：
+  `ValueError: Fp8 MoE backend 'MARLIN' does not support the deployment configuration
+  since kernel does not support batch invariance.`
+- 换 `--moe-backend triton --linear-backend triton` 同样失败：TRITON FP8 MoE 不支持当前
+  block quantization 方案（W8A8 block 128x128 static / activation row128）。
+- 又单独试了“仅关 prefix caching、不设 batch_invariant、无 Mooncake”的实例来验证缓存路径
+  假说；该实例在有负载后分布式初始化反复失败，始终未 ready（还出现 Gloo/NCCL
+  connection closed），**没有拿到可用的复现数据**，不作为对缓存假说的支持或否证。已删除，
+  没有改生产。
+- 本轮更新：`evidence/determinism_batch_invariant_attempt_20261227.txt`。结论：此 FP8
+  MoE 部署目前无法启用 vLLM 内置 batch-invariant 模式；temperature=0 首 token logits
+  漂移的根因仍未定位。

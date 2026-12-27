@@ -1,0 +1,8 @@
+2026-12-27 VLLM_BATCH_INVARIANT determinism experiments
+--- batch_invariant + marlin (model 184) ---
+(Worker_PP1_TP1 pid=222) ERROR 12-27 09:48:29 [multiproc_executor.py:1115] ValueError: Fp8 MoE backend 'MARLIN' does not support the deployment configuration since kernel does not support batch invariance.
+--- batch_invariant + triton linear/moe (model 185) ---
+(Worker_PP1_TP0 pid=221) ERROR 12-27 09:52:08 [multiproc_executor.py:1115] ValueError: Fp8 MoE backend 'TRITON' does not support the deployment configuration since kernel does not support quantization scheme QuantKey(f8e4m3fn,scale(f32,static,GroupShape(row=128, col=128)),symmetric)xQuantKey(f8e4m3fn,scale(f32,dynamic,GroupShape(row=1, col=128)),symmetric).
+--- prefix caching off, no batch_invariant (model 186): did not reach ready; distributed-init failure ---
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x78 (0xffff6f90e4c8 in /usr/local/lib/python3.14/dist-packages/torch/lib/libc10.so)
+RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}
