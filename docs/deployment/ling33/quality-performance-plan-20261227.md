@@ -105,7 +105,7 @@
   `tool_calls`，0 error，没有 reasoning tokens。官方侧仍无法跑（缺 API key）。
 - 仍是一轮、无官方对照；不要把这当作官方/自建能力差异。
 
-## R5：官方同题结果（alice? no - official API; key used and removed）
+## R5：官方同题结果
 
 用用户 2026-12-27 提供的临时 key 跑了官方 `https://api.ant-ling.com/v1` / `Ling-3.3-flash`。
 同一题面、body、temperature=0、顶层 `enable_thinking=false`；双方都是 0 reasoning tokens，
@@ -131,7 +131,7 @@ IFEval 官方在这50题高8个百分点（prompt-level），自建在这组题�
 
 ## R5：DSpark 进展
 
-- 已从 HF 下载并 trans 到 m：`/root/Models/Ling-3.3-flash-dspark`
+- 已从 HF 下载并传输到 m：`/root/Models/Ling-3.3-flash-dspark`
   （draft_model.safetensors 12,857,353,806 bytes，sha256开头2381082e...；config/README/index齐全）。
 - 代码检查：vLLM v0.35 已有 `LingV3ForCausalLMDSparkMLA`；但
   `BailingMoeV3Model.supports_aux_hidden_states_over_pp` 没设（默认False），
