@@ -135,7 +135,8 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=1500)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    key = open(a.key_file).read().strip()
+    with open(a.key_file) as key_file:
+        key = key_file.read().strip()
     n = a.requests or a.concurrency
     url = a.url.rstrip("/") + "/v1/chat/completions"
     before = metrics(a.url, a.model)
