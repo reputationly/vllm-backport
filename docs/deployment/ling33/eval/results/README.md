@@ -23,3 +23,12 @@ thinking is off; the score is not comparable to a thinking-on benchmark.  Offici
 side numbers must be generated from the same files/parameters once a key is
 available.  IFEval `*_run1.jsonl`/`.scored` at max 1024 is retained to document
 the truncation reason for the superseding 2048 run.
+
+## Tool-calling local baseline (thinking off, temp0)
+
+`tool_calls_10_t0_off_run1.jsonl`: 10 fixed cases, 10 tool schemas, same
+`tool_choice="auto"` on both endpoints, top-level `enable_thinking=false`.
+**10/10 passed** (tool name + every required argument matched, including
+`set_timer(seconds=1200)`, `convert_units(2.5,kg,lb)` and
+`create_reminder(2026-12-28T09:00:00)`).  `name_used=10`, errors=0, finish
+reason `tool_calls` for all.  Official side still not run (no API key).

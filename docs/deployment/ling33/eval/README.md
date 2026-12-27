@@ -35,3 +35,5 @@ temperature-0 nondeterministic, repeat the same set and report mean/range.
 Official endpoint: `https://api.ant-ling.com/v1`, model `Ling-3.3-flash`;
 our endpoint: `http://10.0.0.203/v1`, model `ling-3.3-flash` (key from
 `/root/.gk` on m).  No official API key is retained in this repo.
+
+- `data/tool_calls_10.jsonl` / `run_tool_eval.py`: ten function-calling cases with full schemas and tolerant expected-argument matchers. `--thinking off` and `--base-url` work the same as the quality runner.

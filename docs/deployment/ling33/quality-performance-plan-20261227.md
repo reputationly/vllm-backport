@@ -94,3 +94,13 @@
 - 但是**只有本地一轮**，没有官方同题数；temperature=0 仍有复现性风险，不能把单次
   98%/78%当成稳定精度，也不能与官网比高低。等官方 key 后同题同参数跑并多次重复。
 - 工具调用题集/runner 还未完成，下一步补。
+
+
+## R4：工具调用本地基线
+
+- 新增 `eval/data/tool_calls_10.jsonl` 与 `eval/run_tool_eval.py`，10个固定工具调用
+  场景（天气、计算、单位换算、计时器、消息、订单、搜索、读文件、提醒、翻译），
+  同一 schemas、`tool_choice=auto`、thinking off、temp0。
+- 本轮自建结果：**10/10 通过**（函数名与每个必填参数都匹配），10/10 finish 为
+  `tool_calls`，0 error，没有 reasoning tokens。官方侧仍无法跑（缺 API key）。
+- 仍是一轮、无官方对照；不要把这当作官方/自建能力差异。
