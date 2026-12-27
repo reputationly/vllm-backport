@@ -294,6 +294,8 @@ class BailingMoeV3DecoderLayer(nn.Module):
 
 
 class BailingMoeV3Model(nn.Module, EagleModelMixin):
+    supports_aux_hidden_states_over_pp = True
+
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super().__init__()
         config = vllm_config.model_config.hf_config
