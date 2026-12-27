@@ -138,3 +138,33 @@ IFEval 官方在这50题高8个百分点（prompt-level），自建在这组题�
   DSpark+PP6 启动会被 `verify_supports_aux_hidden_states_over_pp` 拒绝。
   同时 DSpark 的 target_layer_ids=[55,63,71] 跨 PP4/PP5，需要把 PP5 的层挪到 PP0
   才能给 draft（约3.2GB/卡）腾显存。尚未改代码/启测试实例。
+
+## R6：DSpark PP6 实测结论（当前不可直接启用）
+
+- 为测试 build 了含 `a208cc4361` 的 image `arm64-sm80-v035-20261227-0050-a208cc43`
+  （digest `sha256:96658a37...`；workflow 52033933092 成功），并在全部72台节点 pull。
+- 用 six free nodes 创建临时 GPUStack model（`ling33-dspark-test*`，全程未动 model176），
+  `--speculative-config` 为 DSpark, `num_speculative_tokens=5`, `attention_backend=TRITON_MLA`,
+  `moe_backend=triton`；为隔离先去掉了 Mooncake。因 draft 约3.2GB/卡，测试将
+  `VLLM_PP_LAYER_PARTITION=14,12,12,12,12,10` 把两层从 PP5 挪回 PP0。
+- 官方 DSpark config.json 不能直接被 vLLM 吃：`architectures` 仍是
+  `BailingMoeV3VLForConditionalGeneration`，SpeculativeConfig 会把 draft 识别成
+  DeepSeek `DSparkDraftModel`；`target_layer_ids` 等还在嵌套 `dspark_config` 里。
+  创建了 flat adapter config（证据 `evidence/dspark_vllm_config_adapter_20261227.json`）：
+  合并 text_config 顶层字段 + 由 dspark_config 覆盖，显式 `target_depth=72`,
+  `num_target_layers=3`, `target_layer_ids=[55,63,71]`, `rms_norm_eps`,
+  `enable_confidence_head` 等；之后 SpeculativeConfig 正确选择
+  `LingV3ForCausalLMDSparkMLA` / `LingDSparkSpeculatorConfig`。
+- 给 `BailingMoeV3Model` 补 `supports_aux_hidden_states_over_pp=True`（commit
+  a208cc4361）。实际启动中 PP4/PP5 logs 出现 `Using Eagle3 auxiliary layers from config:
+  (55, 63, 71)`，PP aux 检查通过；随后在 PP5 的 draft 初始化报错：
+  `RuntimeError: LingV3ForCausalLMDSparkMLA needs the target input embedding, but it is
+  unavailable on this PP stage`（`maybe_share_target_embed`）。
+- **根因/缺口**：当前 vLLM 只把 target 的 aux hidden states 跨 PP relay，input
+  embedding 仍只在 PP0；DSpark draft 在 PP5 需要 target embedding 的权重，没有跨 PP
+  共享/加载路径。前面还发现官方 config 的 adapter 问题与 `rms_norm_eps` 顶层字段
+  缺失（後者已用 adapter 修复）。
+- **结论**：DSpark + 当前 A100 PP6 **目前不能直接启用**，需要新增跨 PP 的 target
+  embedding 共享/复制实现（或等上游支持）后再测 acceptance length/吞吐。未拿
+  DSpark 进行任何生产流量；临时测试 model 已删除，model176仍 ready=1。不能根据
+  GB300/SGLang 的 1.6x 外推 A100。

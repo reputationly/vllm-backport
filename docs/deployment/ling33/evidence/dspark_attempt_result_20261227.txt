@@ -1,0 +1,10 @@
+(Worker_PP5_TP3 pid=233) INFO 12-27 09:40:36 [eagle3_utils.py:30] Using Eagle3 auxiliary layers from config: (55, 63, 71)
+(Worker_PP5_TP1 pid=229) INFO 12-27 09:40:36 [eagle3_utils.py:30] Using Eagle3 auxiliary layers from config: (55, 63, 71)
+(Worker_PP5_TP2 pid=231) INFO 12-27 09:40:36 [eagle3_utils.py:30] Using Eagle3 auxiliary layers from config: (55, 63, 71)
+(Worker_PP5_TP0 pid=227) INFO 12-27 09:40:36 [eagle3_utils.py:30] Using Eagle3 auxiliary layers from config: (55, 63, 71)
+(Worker_PP5_TP2 pid=231) ERROR 12-27 09:40:57 [multiproc_executor.py:1115] RuntimeError: LingV3ForCausalLMDSparkMLA needs the target input embedding, but it is unavailable on this PP stage
+(Worker_PP5_TP3 pid=233) ERROR 12-27 09:40:57 [multiproc_executor.py:1115] RuntimeError: LingV3ForCausalLMDSparkMLA needs the target input embedding, but it is unavailable on this PP stage
+(Worker_PP5_TP1 pid=229) ERROR 12-27 09:40:57 [multiproc_executor.py:1115] RuntimeError: LingV3ForCausalLMDSparkMLA needs the target input embedding, but it is unavailable on this PP stage
+(Worker_PP5_TP0 pid=227) ERROR 12-27 09:40:57 [multiproc_executor.py:1115] RuntimeError: LingV3ForCausalLMDSparkMLA needs the target input embedding, but it is unavailable on this PP stage
+---test2 missing rms_norm_eps---
+(Worker_PP5_TP3 pid=232) ERROR 12-27 09:24:35 [multiproc_executor.py:1115] AttributeError: 'BailingMoeV3VLConfig' object has no attribute 'rms_norm_eps'
