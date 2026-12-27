@@ -148,3 +148,20 @@ Evidence at decision time (2026-12-27):
 
 证据：本轮 server 日志位于 m 的
 `/root/Models/_ling33_test/dspark_capture/test8_*.log`；commit `a2a9f3feeb`。
+
+
+## 2026-12-27 追加：DSpark 0.90 速度门槛通过，窗口 KV 修复生效
+
+- 按用户澄清，用 `gpu_memory_utilization=0.90` + `max_model_len=524288`（其余 test8 配置）
+  跑 test9：PP5 idle free **2103 MiB**。并发1三次 wall **51.29/51.38/51.74** tok/s
+  （decode 53.24/53.14/53.61），达标50；并发4/8每请求decode 40.43/25.35，总吞吐
+  131/181 tok/s，接受长度（含bonus）1.836/1.856/1.89。
+- 代码 645b64faae：LingDraftAttention 同时设置 `inner.sliding_window`（2053），
+  让 MLAAttention 的 KV 规划走 SlidingWindowManager（此前只限制 decode 计算）。
+  单测2 passed。镜像 arm64-sm80-v035-20261227-0408-645b64fa。
+- test10：**gpu0.90 + max_model_len=1048576** 成功 ready；PP5 free **2127 MiB**。
+  同 c1 prompt 三次: wall 51.53/48.91/52.37；decode 53.31/50.40/54.28；acceptance
+  1.904/1.775/1.906。改前 acceptance均值1.827，改后1.862（无回归）；速度基本持平。
+  注意一轮 wall 48.91略低于50，但三次 decode都≥50；门槛在改前三次 run已经通过。
+- 尚未做：改后并发4/8、真正1M推理/needle、接回Mooncake、质量复测。test10 暂留运行。
+  详细数据 `evidence/dspark_gate_090_20261227.md`、`evidence/dspark_window_kv_20261227.md`。
