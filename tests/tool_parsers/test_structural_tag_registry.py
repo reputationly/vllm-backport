@@ -48,6 +48,7 @@ from vllm.tool_parsers.glm47_moe_tool_parser import Glm47MoeModelToolParser
 from vllm.tool_parsers.hermes_tool_parser import Hermes2ProToolParser
 from vllm.tool_parsers.kimi_k2_tool_parser import KimiK2ToolParser
 from vllm.tool_parsers.kimi_k3_tool_parser import KimiK3ToolParser
+from vllm.tool_parsers.ling3_tool_parser import Ling3ToolParser
 from vllm.tool_parsers.llama_json_engine_tool_parser import (
     LlamaJsonEngineToolParser,
 )
@@ -813,6 +814,7 @@ def test_glm_4_7_forced_custom_tool_uses_function_shim():
         (Glm47MoeModelToolParser, "glm_4_7"),
         (Hermes2ProToolParser, "hermes"),
         (KimiK2ToolParser, "kimi"),
+        (Ling3ToolParser, "ling3"),
         (LlamaJsonEngineToolParser, "llama"),
         (MinimaxM2ToolParser, "minimax"),
         (Qwen3EngineToolParser, "qwen_3_coder"),
@@ -2001,6 +2003,41 @@ def test_glm47_mixed_tools_dispatch_per_tool(
         sample_tools_strict[0].function.parameters
     )
     assert tags[1]["content"]["type"] != "json_schema"
+
+
+_LING3_CALLS = {
+    "one_arg": (
+        "<tool_call>get_weather\n<arg_key>city</arg_key>\n"
+        "<arg_value>Paris</arg_value>\n</tool_call>"
+    ),
+    "two_args": (
+        "<tool_call>get_weather\n<arg_key>city</arg_key>\n"
+        "<arg_value>Paris</arg_value>\n<arg_key>unit</arg_key>\n"
+        "<arg_value>celsius</arg_value>\n</tool_call>"
+    ),
+    "no_args": "<tool_call>no_params\n</tool_call>",
+}
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("reasoning", [False, True])
+def test_ling3_required_accepts_the_chat_template_layout(strict, reasoning):
+    # Masking the newlines the model writes derails it into spelling the
+    # argument tags as plain text, which then end up inside the arguments.
+    tools = _glm47_strict_tools()
+    for tool in tools:
+        tool.function.strict = strict
+    tag = get_model_structural_tag(
+        model="ling3", tools=tools, tool_choice="required", reasoning=reasoning
+    )
+    assert isinstance(tag, StructuralTag)
+    grammar = Grammar.from_structural_tag(tag)
+    prefix = "thinking</think>" if reasoning else ""
+    for call in _LING3_CALLS.values():
+        assert _is_grammar_accept_string(grammar, prefix + call)
+    parallel = "\n".join(_LING3_CALLS.values())
+    assert _is_grammar_accept_string(grammar, prefix + parallel)
+    assert not _is_grammar_accept_string(grammar, prefix + "Paris is sunny.")
 
 
 def _glm47_parser(

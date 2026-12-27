@@ -83,7 +83,7 @@ XGRAMMAR_BUILTIN_STRUCTURAL_TAG_MODELS = frozenset(
     }
 )
 VLLM_BUILTIN_STRUCTURAL_TAG_MODELS = frozenset(
-    {"glm_4_7", "hermes", "hy_v4", "kimi_k3", "longcat", "plamo3"}
+    {"glm_4_7", "hermes", "hy_v4", "kimi_k3", "ling3", "longcat", "plamo3"}
 )
 SUPPORTED_STRUCTURAL_TAG_MODELS = (
     XGRAMMAR_BUILTIN_STRUCTURAL_TAG_MODELS | VLLM_BUILTIN_STRUCTURAL_TAG_MODELS
@@ -1110,8 +1110,11 @@ def _glm_4_7_plain_properties(params: dict[str, Any]) -> dict[str, Any] | None:
     return properties
 
 
-def _glm_4_7_tool_tag(tool: FunctionToolParam) -> TagFormat:
-    """Shallow tag for a non-strict tool: keys and scalar value types pinned."""
+def _glm_4_7_tool_tag(tool: FunctionToolParam, newline: str = "") -> TagFormat:
+    """Shallow tag for a non-strict tool: keys and scalar value types pinned.
+
+    `newline` is what the model writes after the name and between argument tags.
+    """
     properties = _glm_4_7_plain_properties(tool.function.parameters or {})
     if properties is None:
         return TagFormat(
@@ -1124,9 +1127,11 @@ def _glm_4_7_tool_tag(tool: FunctionToolParam) -> TagFormat:
     pairs: list[Any] = [
         SequenceFormat(
             elements=[
-                ConstStringFormat(value=f"<arg_key>{key}</arg_key><arg_value>"),
+                ConstStringFormat(
+                    value=f"<arg_key>{key}</arg_key>{newline}<arg_value>"
+                ),
                 _glm_4_7_value_format(prop),
-                ConstStringFormat(value="</arg_value>"),
+                ConstStringFormat(value=f"</arg_value>{newline}"),
             ]
         )
         for key, prop in properties.items()
@@ -1137,7 +1142,7 @@ def _glm_4_7_tool_tag(tool: FunctionToolParam) -> TagFormat:
         else ConstStringFormat(value="")
     )
     return TagFormat(
-        begin=f"<tool_call>{tool.function.name}",
+        begin=f"<tool_call>{tool.function.name}{newline}",
         content=content,
         end="</tool_call>",
     )
@@ -1156,6 +1161,42 @@ def _glm_4_7_strict_tool_tag(tool: FunctionToolParam) -> TagFormat:
         ),
         end="</tool_call>",
     )
+
+
+def _glm_4_7_structural_tag(
+    function_tools: list[FunctionToolParam],
+    tool_choice: Any,
+    reasoning: bool,
+    newline: str = "",
+) -> StructuralTag:
+    tags = [
+        _glm_4_7_strict_tool_tag(tool)
+        if tool.function.strict
+        else _glm_4_7_tool_tag(tool, newline)
+        for tool in function_tools
+    ]
+    if tool_choice == "auto":
+        # Keep the trigger itself out of the excludes so tag dispatch works.
+        suffix_tag: Any = TriggeredTagsFormat(
+            triggers=["<tool_call>"],
+            tags=tags,
+            excludes=[e for e in _GLM_4_7_VALUE_EXCLUDES if e != "<tool_call>"],
+        )
+    else:
+        suffix_tag = TagsWithSeparatorFormat(
+            tags=tags,
+            separator=newline,
+            at_least_one=True,
+            stop_after_first=tool_choice == "forced",
+        )
+    if reasoning:
+        prefix_tag = TagFormat(
+            begin="",
+            content=AnyTextFormat(excludes=_GLM_4_7_VALUE_EXCLUDES),
+            end="</think>",
+        )
+        return StructuralTag(format=SequenceFormat(elements=[prefix_tag, suffix_tag]))
+    return StructuralTag(format=suffix_tag)
 
 
 @register_vllm_structural_tag("glm_4_7")
@@ -1202,31 +1243,17 @@ def get_glm_4_7_structural_tag(
             reasoning=reasoning,
         )
 
-    tags = [
-        _glm_4_7_strict_tool_tag(tool)
-        if tool.function.strict
-        else _glm_4_7_tool_tag(tool)
-        for tool in function_tools
-    ]
-    if tool_choice == "auto":
-        # Keep the trigger itself out of the excludes so tag dispatch works.
-        suffix_tag: Any = TriggeredTagsFormat(
-            triggers=["<tool_call>"],
-            tags=tags,
-            excludes=[e for e in _GLM_4_7_VALUE_EXCLUDES if e != "<tool_call>"],
-        )
-    else:
-        suffix_tag = TagsWithSeparatorFormat(
-            tags=tags,
-            separator="",
-            at_least_one=True,
-            stop_after_first=tool_choice == "forced",
-        )
-    if reasoning:
-        prefix_tag = TagFormat(
-            begin="",
-            content=AnyTextFormat(excludes=_GLM_4_7_VALUE_EXCLUDES),
-            end="</think>",
-        )
-        return StructuralTag(format=SequenceFormat(elements=[prefix_tag, suffix_tag]))
-    return StructuralTag(format=suffix_tag)
+    return _glm_4_7_structural_tag(function_tools, tool_choice, reasoning)
+
+
+@register_vllm_structural_tag("ling3")
+def get_ling3_structural_tag(
+    function_tools: list[FunctionToolParam],
+    builtin_tools: list[BuiltinToolParam],
+    tool_choice: Any,
+    reasoning: bool,
+    token_suffix: str = "",
+) -> StructuralTag:
+    """Build the Ling3 structural tag: GLM-4.7 tags, each on its own line."""
+    del builtin_tools, token_suffix
+    return _glm_4_7_structural_tag(function_tools, tool_choice, reasoning, "\n")

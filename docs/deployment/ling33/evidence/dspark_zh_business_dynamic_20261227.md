@@ -20,4 +20,4 @@ for real business traffic. Completion token sums/wall time used for throughputs;
 
 test16 six-stage Available KV cache (GiB): PP0 7.35, PP1 3.76, PP2 3.81,
 PP3 3.76, PP4 3.81, PP5 4.33 (sum ~26.8 GiB). Total GPU KV cache size
-1,198,519 tokens =1.14x 1M. Bottleneck is PP1/PP2/PP3/PP4 ~3.8 GiB, not PP5.
+1,198,519 tokens =1.14x 1M. Available-KV memory is lowest on PP1/PP2/PP3/PP4 (~3.8 GiB), but the token-capacity bottleneck is PP5: its page is ~3.8 MiB vs ~2.6 MiB on other stages, so PP5 exhausts token capacity first despite higher available GiB.

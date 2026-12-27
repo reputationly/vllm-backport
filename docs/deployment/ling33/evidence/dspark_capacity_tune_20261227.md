@@ -7,7 +7,7 @@ draft schedule [[1,4,5],[5,8,2]], maxlen1M, new Mooncake prefix f
 - Test17 (model202) on six free nodes. **GPU KV cache size 1,838,345 tokens =
   1.75x 1M** (target >=1.6x; old DSpark 1.14x; online noDSpark 1.60x).
 - Per-stage Available KV: PP0 5.78, PP1 4.55, PP2 4.60, PP3 4.55, PP4 4.60,
-  PP5 7.48 GiB. Bottleneck around PP1-4 (not PP5).
+  PP5 7.48 GiB. Available-KV memory is lowest around PP1-4 (~4.55 GiB); under the old partition the token-capacity bottleneck was PP5 because of its larger page size.
 - Two concurrent needle prompts: 917,515 and917,582 prompt tokens, both running
   simultaneously (metrics `num_requests_running=2`, `num_requests_waiting=0`),
   both returned correct needles. TTF 120.81s /139.71s under contention.

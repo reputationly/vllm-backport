@@ -278,7 +278,7 @@ prefill 434.4 tok/s。**2026-12-26 晚优化后**（commit `ebe6307d61`，`evide
 - 尝试 A（保留，`2bd45d32d7`）：去掉 CSA wrapper 的 `int(visible[-1])` host sync；
   让 Ling KDA 用 GDN metadata 已经由 CPU 预计算的 `m.chunk_indices` 传给 `chunk_kda`
   （省掉每层每块的 `prepare_chunk_indices().tolist()`）。1M 冷 TTF 77.71 s（原 77.74 s，噪声内），
-  26k 3.70 s（原 3.93 s）。消除了 63×117 次 KDA 和 9×117 次 CSA 的 GPU→CPU 同步，保留。
+  26k 3.70 s（原 3.93 s）。消除了 `chunk_kda_fwd -> prepare_chunk_indices` 每层每块的 KDA 同步，以及 9×117 次 CSA 的 GPU→CPU 同步，保留。但复盘发现 `solve_tril` 仍每层同步一次，“已消除全部 KDA 同步”的说法不成立（已由后续修复去掉）。
 - 尝试 B（回退）：`--max-num-batched-tokens 8192 -> 16384`。第二个冷请求 TTF 80.10 s（慢约 3%），
   且 KV 容量从 2,028,984 降到 1,412,469 tokens（1M 并发 1.93→1.35×）。回退到 8192。
 - 尝试 C（失败，回退）：按 DS4.1 的 **TP8×PP3**（24 层/stage、同 24 卡）重新起服务。
