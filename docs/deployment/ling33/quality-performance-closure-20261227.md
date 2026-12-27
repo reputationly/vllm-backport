@@ -106,3 +106,45 @@ Evidence at decision time (2026-12-27):
 - Key commits: `1621e56938` (plan + savefalse A/B), `a208cc4361` (PP aux-relay
   flag), `ae8cc341d6` (DSpark evidence), `cdca8a5e4f` (determinism evidence),
   `3580c83dc9` (this closure).
+
+## 2026-12-27 用户 review 后的更正与 DSpark 重启验证
+
+两条更正（以本节为准）：
+
+1. **“自建能力比官方低”不成立**：用户重跑了 4 轮 IFEval（50题/轮，共200条，
+   未改线上配置），自建通过题数 **43,43,43,41**；加上原来自建38，自建5轮平均83%，
+   官方单次43（86%）差约1.4题；没有“官方通过、自建5次全错”的题。原来78%是5次最低。
+   样本仍小，准确说法是“没有发现能力差距”，要下确定结论需完整541题、每边≥3轮。
+   评分器的语言检测未固定种子，同回答重打分会差约1题，建议固定种子。
+2. **DSpark 不需要跨PP embedding**：用仓库已有
+   `spec_decode_needs_target_embed(vllm_config)`（DS4.1/Qwen3等相同实现），让最后
+   PP stage 自己创建并加载 target input embedding 即可。已在
+   `BailingMoeV3Model.word_embeddings` 加该条件（commit `a2a9f3feeb`）并新增
+   首/中/尾 PP stage 单测；此前“缺跨PP embedding共享路径”的结论作废。
+
+### DSpark 重启结果（只到步骤2/门槛）
+
+- build：`arm64-sm80-v035-20261227-0247-a2a9f3fe`，
+  digest `sha256:d5ca685cb3585191ed28de49b0d73e77a888597d793f6817805393cbc204ef13`，
+  workflow 52046356636 成功；全部节点已 pull。测试仅用空闲6节点，无 Mooncake。
+- 完整启动时依次又遇到两个与 embedding 无关的配置问题：
+  - `num_speculative_tokens=5` 后 Ling QSA ring 容量为12，原来 block size 自动抬到
+    1024 不能整除12 → `AssertionError: QSA ring capacity 12 must divide attention block size 1024`。
+    设置 `--block-size=1152` 解决。
+  - `gpu_memory_utilization=0.90` 时 1M 需要6.0 GiB KV但可用4.23 GiB（
+    `block-size=1152`）→ 设 `--gpu-memory-utilization=0.95` 后能成功 ready。
+  - block=1152 还要求 `--prefix-cache-retention-interval` 是1152的倍数；测试实例设
+    `34560`（原32768不整除）。这些是**测试实例参数**，未改线上model176。
+- **成功**：test8（model 190）`ready_replicas=1`，启动完成。
+- **门槛失败并停止**：PP5（newapi-A100-0017）四张卡 `memory.free` 全是 **33 MiB**，
+  远低于约定的1 GiB。因此按要求停在这里：**没有跑并发1/4/8性能测试，未测单请求
+  生成速度、每步接受长度或1M TTF，也未接回Mooncake/复测质量**。
+- 启动后只发过1个 `max_tokens=8` 的ping；累计指标含warmup
+  (`spec_decode_num_drafts_total=2`, draft_tokens=10, accepted_tokens=1,
+  verified_tokens=10`)，样本太小，不能算接受长度结论。
+- 测试实例与 watcher 已清理；线上 model176仍 ready=1。要过内存门槛，需要另想方案
+  （例如更换 PP 层切分把更多层移到PP0、压缩KV或调整 `gpu_memory_utilization`
+  之外的手段），这超出本轮“按给定切分并门槛失败就停”的范围。
+
+证据：本轮 server 日志位于 m 的
+`/root/Models/_ling33_test/dspark_capture/test8_*.log`；commit `a2a9f3feeb`。
