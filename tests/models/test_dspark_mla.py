@@ -493,3 +493,27 @@ def test_k3_dspark_mla_kv_cache_spec_groups_with_target_mla():
     groups = _get_kv_cache_groups_uniform_page_size(layer_configs)
     assert len(groups) == 1
     assert len(groups[0].layer_names) == 29
+
+
+@pytest.mark.parametrize("has_window", [False, True])
+def test_ling_dspark_kv_cache_allocates_with_sliding_window(has_window):
+    from vllm.models.bailing_v3.common.dspark_mla import LingDraftMLAAttention
+
+    # MLAAttention.__init__ normally initializes these; bypass the layer build
+    # to test the cache-policy decision without a GPU or quantized weights.
+    attn = object.__new__(LingDraftMLAAttention)
+    attn.kv_cache_dtype = "fp8"
+    attn.head_size = 576
+    attn.sliding_window = 2053 if has_window else None
+    attn.topk_buffer_width = None
+    attn.indexer = None
+    vllm_config = SimpleNamespace(
+        model_config=None, cache_config=SimpleNamespace(block_size=1152)
+    )
+    layer_config = attn.get_kv_cache_config(vllm_config)
+    manager = layer_config.manager_config
+    if has_window:
+        assert manager.manager_cls.__name__ == "SlidingWindowManager"
+        assert manager.params.sliding_window == 2053
+    else:
+        assert manager.manager_cls.__name__ == "FullAttentionManager"

@@ -178,7 +178,9 @@ class LingDraftAttention(BailingMoeV3MLAAttention):
             raise ValueError("Ling MLA DSpark requires attention_backend=TRITON_MLA")
         assert isinstance(inner, LingDraftMLAAttention)
         # The anchor sees W history tokens and the entire non-causal query block.
-        inner.impl.decode_sliding_window = config.swa_window_size + config.block_size
+        window = config.swa_window_size + config.block_size
+        inner.sliding_window = window
+        inner.impl.decode_sliding_window = window
 
 
 class LingDraftLayer(nn.Module):
