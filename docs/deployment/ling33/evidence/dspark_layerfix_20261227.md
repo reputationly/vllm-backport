@@ -99,3 +99,14 @@ The doc says capture gets the same updated residual (pre-normalization, with
 fused add/norm rounding order). This matches vLLM's `hidden_states + residual`
 captured before `self.norm` for aux id72 (layer71). Thus the layer index and
 capture tensor semantics are aligned between the two implementations.
+
+## Alpaca-distribution check (test15, corrected layers, official sampling)
+
+20 random Alpaca prompts from tatsu-lab/alpaca (seed20261227), 512 max
+tokens, temp1.0/top_p0.95/top_k20 (the model-card sampling frame):
+drafts878, draft_tokens4390, accepted1664 -> **acceptance length incl bonus
+2.895**. Model card reports Alpaca 3.103 (and general-chat 3.10-3.33).
+This is much closer than the long-article prompt (~1.9-2.09) and supports
+prompt-distribution as the explanation for that lower number, not a known
+remaining layer/capture bug. One 20-prompt sample at temp1; not a full
+805-prompt reproduction. No production change; test15 deleted.

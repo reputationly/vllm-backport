@@ -58,7 +58,9 @@ def run_one(dataset, item, base_url, key, model, thinking, max_tokens, timeout, 
         "model": model,
         "messages": build_messages(dataset, item),
         "max_tokens": max_tokens,
-        "temperature": 0,
+        "temperature": float(os.environ.get("QUALITY_TEMPERATURE", "0")),
+        "top_p": float(os.environ.get("QUALITY_TOP_P", "1.0")),
+        "top_k": int(os.environ.get("QUALITY_TOP_K", "-1")),
     }
     if thinking is not None:
         body["enable_thinking"] = thinking
