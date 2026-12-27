@@ -517,3 +517,43 @@ def test_ling_dspark_kv_cache_allocates_with_sliding_window(has_window):
         assert manager.params.sliding_window == 2053
     else:
         assert manager.manager_cls.__name__ == "FullAttentionManager"
+
+
+def test_ling_draft_attention_sets_window_for_cache_allocation(monkeypatch):
+    from types import SimpleNamespace
+
+    from vllm.models.bailing_v3.common import dspark_mla as m
+
+    class FakeTritonMLAImpl:
+        pass
+
+    monkeypatch.setattr(
+        "vllm.v1.attention.backends.mla.triton_mla.TritonMLAImpl",
+        FakeTritonMLAImpl,
+    )
+    inner = object.__new__(m.LingDraftMLAAttention)
+    inner.impl = FakeTritonMLAImpl()
+    inner.kv_cache_dtype = "fp8"
+    inner.head_size = 576
+    inner.sliding_window = None
+    inner.topk_buffer_width = None
+    inner.indexer = None
+    wrapper = SimpleNamespace(mla_attn=inner)
+
+    def fake_base_init(self, **kwargs):
+        self.mla_attn = wrapper
+
+    monkeypatch.setattr(m.BailingMoeV3MLAAttention, "__init__", fake_base_init)
+    attn = object.__new__(m.LingDraftAttention)
+    m.LingDraftAttention.__init__(
+        attn, SimpleNamespace(swa_window_size=2048, block_size=5), None, "draft"
+    )
+    assert inner.sliding_window == 2053
+    assert inner.impl.decode_sliding_window == 2053
+    layer_config = inner.get_kv_cache_config(
+        SimpleNamespace(
+            model_config=None, cache_config=SimpleNamespace(block_size=1152)
+        )
+    )
+    assert layer_config.manager_config.manager_cls.__name__ == "SlidingWindowManager"
+    assert layer_config.manager_config.params.sliding_window == 2053

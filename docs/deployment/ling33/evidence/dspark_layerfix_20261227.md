@@ -1,0 +1,38 @@
+# DSpark target-layer id fix retest (test13, 2026-12-27)
+
+Adapter on m changed both `target_layer_ids` and
+`eagle_aux_hidden_state_layer_ids` to `[56, 64, 72]` (backup
+config.55_63_71.json). SpeculativeConfig accepted it and runtime logs show
+`Using Eagle3 auxiliary layers from config: (56, 64, 72)`.
+New Mooncake cache_prefix `ling33-dspark-layers-20261227b`; test13 (model197)
+is 1M/0.90, block1152, retention34560, windowKV, DSpark, no code rebuild.
+
+## Original long-article prompt (same as pre-fix test9/10)
+
+- c1 temp0: wall51.05, decode52.67 tok/s, AL incl bonus **1.898**
+  (accepted/draft0.898, 479 drafts) -- same as pre-fix (~1.83-1.91).
+- c1 sampling T1/top_p0.95/top_k20: wall56.04/decode57.81 tok/s,
+  AL **2.092** (draft479).
+- c4 temp0: aggregate136.30 tok/s, AL1.912.
+- c8 temp0: aggregate164.28 tok/s, AL1.908.
+So on this prompt the id fix did NOT lift AL to ~3.
+
+## Other tasks show high acceptance (suggesting fix is active and valid)
+
+- GSM8K100 temp0 thinking off: correctness **97/100**, counters delta
+  drafts5475/accepted22069 -> AL incl bonus **5.031** (official card ~4.616).
+- HumanEval first20 prompts (code acceptance only, no correctness scoring):
+  drafts586/accepted2705 -> AL **5.616** (official card MBPP/HumanEval ~4.6).
+- IFEval50: AL **2.663**, prompt score76%, instruction83.33% this run
+  (previous test12 single run84%/88.89%; single-run variation). 0 errors.
+- IFEval/GSM results files: layerfix_test13_ifeval_50_t0_off.jsonl,
+  layerfix_test13_gsm8k_100_t0_off.jsonl, code20 counterpart.
+
+## Status / next
+
+The layer-id fix is real and probably correct: math/code acceptance now matches
+or exceeds the model-card range. The original long-form prompt remains ~1.9
+(temp0), ~2.09 (T1) -- still below the general-chat 3.1-3.33 range. Could be
+prompt-distribution specific or a remaining bug; **no layer-by-layer reference
+comparison yet**. 1M/external-hit acceptance after the id fix, no-DSpark c4/c8
+baseline, capacity, and complete IFEval541x3 remain pending. test13 left running.

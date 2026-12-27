@@ -8,6 +8,7 @@ Python standard library only.  Example:
 import argparse
 import concurrent.futures
 import json
+import os
 import re
 import statistics
 import time
@@ -42,7 +43,9 @@ def one(url, model, key, max_tokens, timeout=3600):
         "model": model,
         "messages": [{"role": "user", "content": PROMPT}],
         "max_tokens": max_tokens,
-        "temperature": 0,
+        "temperature": float(os.environ.get("BENCH_TEMPERATURE", "0")),
+        "top_p": float(os.environ.get("BENCH_TOP_P", "1.0")),
+        "top_k": int(os.environ.get("BENCH_TOP_K", "-1")),
         "stream": True,
         "stream_options": {"include_usage": True},
         "enable_thinking": False,
@@ -133,6 +136,9 @@ def main():
     good = [r for r in rows if not r["error"] and r["completion_tokens"]]
     result = {
         "concurrency": a.concurrency, "requests": n, "max_tokens": a.max_tokens,
+        "temperature": float(os.environ.get("BENCH_TEMPERATURE", "0")),
+        "top_p": float(os.environ.get("BENCH_TOP_P", "1.0")),
+        "top_k": int(os.environ.get("BENCH_TOP_K", "-1")),
         "wall_seconds": round(span, 2), "rows": rows,
         "aggregate_completion_tokens_per_s": round(sum(r["completion_tokens"] for r in good) / span, 2) if good else None,
         "mean_decode_token_s": round(statistics.mean([r["decode_token_s"] for r in good if r["decode_token_s"]]), 2) if any(r["decode_token_s"] for r in good) else None,
