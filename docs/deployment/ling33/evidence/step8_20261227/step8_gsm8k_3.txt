@@ -1,0 +1,6 @@
+=== GSM8K run1
+{"dataset": "gsm8k", "n": 100, "correct": 97, "accuracy": 0.97, "errors": 0, "thinking": "off", "output": "results/step8_final_gsm8k_run1.jsonl"}
+=== GSM8K run2
+{"dataset": "gsm8k", "n": 100, "correct": 96, "accuracy": 0.96, "errors": 0, "thinking": "off", "output": "results/step8_final_gsm8k_run2.jsonl"}
+=== GSM8K run3
+{"dataset": "gsm8k", "n": 100, "correct": 97, "accuracy": 0.97, "errors": 0, "thinking": "off", "output": "results/step8_final_gsm8k_run3.jsonl"}

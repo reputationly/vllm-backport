@@ -1,0 +1,5 @@
+Final node-switched instance: head newapi-A100-0013 (10.0.0.69:40010), model ling-3.3-flash.
+Prompt: optv2-s3-fix-needle, 963,104 tokens, needle 728465 (stored earlier by step-5 TP2 instance model218 under the same cache_prefix ling33-dspark-tp2pp12b-20261227 on different nodes).
+Before: external_prefix_cache_queries_total=131071, external_prefix_cache_hits_total=0 (startup warmup only).
+Request result: prompt_tokens=963104, completion_tokens=7, ttf_s=5.14, total_s=6.33, contains_needle=true, content="728465".
+After: external_prefix_cache_queries_total=1.094175e+06, external_prefix_cache_hits_total=963072.

@@ -1,0 +1,6 @@
+=== IFEval541 run1
+{"dataset": "ifeval", "n": 541, "errors": 0, "thinking": "off", "output": "results/step8_final_ifeval541_run1.jsonl"}
+=== IFEval541 run2
+{"dataset": "ifeval", "n": 541, "errors": 0, "thinking": "off", "output": "results/step8_final_ifeval541_run2.jsonl"}
+=== IFEval541 run3
+{"dataset": "ifeval", "n": 541, "errors": 0, "thinking": "off", "output": "results/step8_final_ifeval541_run3.jsonl"}

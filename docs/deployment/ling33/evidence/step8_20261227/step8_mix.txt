@@ -1,0 +1,1 @@
+{"long": {"exit": 0, "out": "{\"prompt_tokens\": 937228, \"completion_tokens\": 7, \"ttf_s\": 54.58, \"total_s\": 54.65, \"needle\": \"742613\", \"depth\": 0.5, \"contains_needle\": true, \"content\": \"742613\"}", "err": ""}, "short": {"latency_s": 8.741, "content": "OK"}}

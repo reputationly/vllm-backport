@@ -1,0 +1,5 @@
+model 223 ling-3.3-flash-rollback 1 v035-ling33-20261226-2212-custom {'llm': '1', 'ling33-exp-step2': 'pin'}
+model 224 ling-3.3-flash 1 v035-ling33-20261227-1226-custom {'llm': '1', 'ling33-final': 'pin'}
+route117 {"id": 117, "name": "ling-3.3-flash", "description": "Ling-3.3-flash on 6xA100, TP2xPP12, DSpark mixed schedule, SM80 CSA TP row-shard, max-model-len 1048576", "targets": 1, "ready_targets": 1}
+targets [{"id": 128, "created_at": "2026-12-27T11:34:28.859482Z", "updated_at": "2026-12-27T17:01:05.454589Z", "weight": 100, "model_id": 224, "name": "ling-3.3-flash-34ec5ecf29", "route_name": "ling-3.3-flash", "route_id": 117, "state": "active"}]
+gateway 0.642 FINAL_ROUTE_OK stop
