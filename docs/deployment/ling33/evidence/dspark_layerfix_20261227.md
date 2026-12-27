@@ -74,3 +74,20 @@ baseline, capacity, and complete IFEval541x3 remain pending. test13 left running
 - Still unresolved: original/long-form acceptance ~1.9-2.1 not ~3 despite
   corrected layers and high GSM8K5.03/HumanEval5.62; no per-layer reference
   comparison done. Full IFEval541x3 not done.
+
+## Reference comparison: SGLang Ling DSpark capture semantics
+
+Checked sgl-project/sglang `python/sglang/srt/models/bailing_moe_v3.py`
+(`set_dspark_layers_to_capture`, forward loop near DSpark aux capture) and
+`layers/layer_boundary/residual/batch.py` final_norm:
+- SGLang uses raw target layer ids and captures after layer i runs. The comment
+  explicitly says no +1 is applied for DSpark (unlike DFlash convention).
+- For intermediate layers, captured_last_layer_outputs is handed to the next
+  layer; for the last layer (71), final_norm captures the final
+  hidden_states+residual **before** applying the model's final RMSNorm.
+- vLLM uses capture-before-layer ids: [56,64,72] yields the hidden_states from
+  layers 55,63,71 after residual add, and for 72 (last) before final norm.
+  This is the same tensor and order as SGLang's [55,63,71].
+- So the layer-id fix and capture point now match the reference; the remaining
+  long-form acceptance ~1.9-2.1 vs GSM/HumanEval 5.0-5.6 is NOT explained by
+  these two. No tensor-level cross-implementation comparison performed.
