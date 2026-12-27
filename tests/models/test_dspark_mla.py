@@ -557,3 +557,58 @@ def test_ling_draft_attention_sets_window_for_cache_allocation(monkeypatch):
     )
     assert layer_config.manager_config.manager_cls.__name__ == "SlidingWindowManager"
     assert layer_config.manager_config.params.sliding_window == 2053
+
+
+def test_ling_dspark_window_crossing_keeps_live_tail_and_reuses_freed_head():
+    """SlidingWindowManager across the 2053-token draft window (block 1152).
+
+    Exercises both sides of the boundary: the old head block is evicted, the
+    live window tail survives, and a new block reuses the freed head instead
+    of overwriting a block still inside the window.
+    """
+    from tests.v1.core.utils import new_kv_cache_group
+    from vllm.v1.core.block_pool import BlockPool
+    from vllm.v1.core.single_type_kv_cache_manager import SlidingWindowManager
+    from vllm.v1.kv_cache_interface import AttentionSpec
+
+    block_size, window = 1152, 2053
+    spec = SlidingWindowManager.layer_config(
+        AttentionSpec(
+            block_size=block_size,
+            num_kv_heads=1,
+            head_size=576,
+            dtype=torch.bfloat16,
+        ),
+        sliding_window=window,
+    )
+    pool = BlockPool(
+        num_gpu_blocks=20, enable_caching=False, hash_block_size=block_size
+    )
+    manager = SlidingWindowManager(
+        new_kv_cache_group(["layer"], spec),
+        block_pool=pool,
+        enable_caching=False,
+        kv_cache_group_id=0,
+        scheduler_block_size=block_size,
+        max_admission_blocks_per_request=10**9,
+    )
+    req = "ling-dspark-window"
+    for tokens in (1152, 2304, 3456):
+        manager.allocate_new_blocks(req, tokens, tokens)
+    state = manager.req_to_blocks[req]
+    assert [b.block_id for b in state] == [1, 2, 3]
+    assert manager.get_num_skipped_tokens(3456) == 1404
+    manager.remove_skipped_blocks(req, 3456)
+    state = manager.req_to_blocks[req]
+    assert [b.block_id for b in state] == [0, 2, 3]
+    tail = state[-1].block_id
+    freed = state[0].block_id  # null after eviction
+
+    new = manager.allocate_new_blocks(req, 4608, 4608)
+    manager.remove_skipped_blocks(req, 4608)
+    state = manager.req_to_blocks[req]
+    live = [b.block_id for b in state if b.block_id != 0]
+    assert tail in live
+    assert new[0].block_id == 1  # reused the evicted head
+    assert [b.block_id for b in state] == [0, 0, 3, 1]
+    assert freed == 0

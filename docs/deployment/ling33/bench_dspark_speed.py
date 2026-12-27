@@ -5,6 +5,7 @@ Python standard library only.  Example:
   python3 bench_dspark_speed.py --url http://HOST:PORT --model NAME --key-file FILE \
       --concurrency 1 --requests 1 --max-tokens 1500 --out result.json
 """
+
 import argparse
 import concurrent.futures
 import json
@@ -13,7 +14,6 @@ import re
 import statistics
 import time
 import urllib.request
-
 
 PROMPT = (
     "请用中文写一篇约1300字的分析文章，题目是《技术标准与创新的关系》。"
@@ -29,7 +29,11 @@ METRICS = {
 
 
 def metrics(base_url, model):
-    text = urllib.request.urlopen(base_url.rstrip("/") + "/metrics", timeout=30).read().decode()
+    text = (
+        urllib.request.urlopen(base_url.rstrip("/") + "/metrics", timeout=30)
+        .read()
+        .decode()
+    )
     out = {}
     for name, metric in METRICS.items():
         pat = re.compile(r"^" + re.escape(metric) + r"\{[^}]*\}\s+([0-9.eE+-]+)$", re.M)
@@ -81,8 +85,12 @@ def one(url, model, key, max_tokens, timeout=3600):
                 if choices:
                     ch = choices[0]
                     finish = ch.get("finish_reason") or finish
-                    delta = (ch.get("delta") or {})
-                    if delta.get("content") or delta.get("reasoning_content") or delta.get("reasoning"):
+                    delta = ch.get("delta") or {}
+                    if (
+                        delta.get("content")
+                        or delta.get("reasoning_content")
+                        or delta.get("reasoning")
+                    ):
                         now = time.perf_counter()
                         if first is None:
                             first = now
@@ -104,11 +112,16 @@ def one(url, model, key, max_tokens, timeout=3600):
             decode_tps = (ct - 1) / (last - first)
             tpot_ms = (last - first) * 1000 / (ct - 1)
     return {
-        "error": error, "prompt_tokens": pt, "completion_tokens": ct,
-        "finish_reason": finish, "ttft_s": round(ttft, 3) if ttft is not None else None,
-        "total_s": round(total, 3), "decode_token_s": round(decode_tps, 2) if decode_tps else None,
+        "error": error,
+        "prompt_tokens": pt,
+        "completion_tokens": ct,
+        "finish_reason": finish,
+        "ttft_s": round(ttft, 3) if ttft is not None else None,
+        "total_s": round(total, 3),
+        "decode_token_s": round(decode_tps, 2) if decode_tps else None,
         "wall_token_s": round(wall_tps, 2) if wall_tps else None,
-        "tpot_ms": round(tpot_ms, 1) if tpot_ms else None, "stream_chunks": chunks,
+        "tpot_ms": round(tpot_ms, 1) if tpot_ms else None,
+        "stream_chunks": chunks,
     }
 
 
@@ -135,26 +148,67 @@ def main():
     delta = {k: after[k] - before[k] for k in before}
     good = [r for r in rows if not r["error"] and r["completion_tokens"]]
     result = {
-        "concurrency": a.concurrency, "requests": n, "max_tokens": a.max_tokens,
+        "concurrency": a.concurrency,
+        "requests": n,
+        "max_tokens": a.max_tokens,
         "temperature": float(os.environ.get("BENCH_TEMPERATURE", "0")),
         "top_p": float(os.environ.get("BENCH_TOP_P", "1.0")),
         "top_k": int(os.environ.get("BENCH_TOP_K", "-1")),
-        "wall_seconds": round(span, 2), "rows": rows,
-        "aggregate_completion_tokens_per_s": round(sum(r["completion_tokens"] for r in good) / span, 2) if good else None,
-        "mean_decode_token_s": round(statistics.mean([r["decode_token_s"] for r in good if r["decode_token_s"]]), 2) if any(r["decode_token_s"] for r in good) else None,
-        "mean_wall_token_s": round(statistics.mean([r["wall_token_s"] for r in good if r["wall_token_s"]]), 2) if good else None,
+        "wall_seconds": round(span, 2),
+        "rows": rows,
+        "aggregate_completion_tokens_per_s": round(
+            sum(r["completion_tokens"] for r in good) / span, 2
+        )
+        if good
+        else None,
+        "mean_decode_token_s": round(
+            statistics.mean([r["decode_token_s"] for r in good if r["decode_token_s"]]),
+            2,
+        )
+        if any(r["decode_token_s"] for r in good)
+        else None,
+        "mean_wall_token_s": round(
+            statistics.mean([r["wall_token_s"] for r in good if r["wall_token_s"]]), 2
+        )
+        if good
+        else None,
         "metrics_delta": delta,
     }
     if delta["drafts"]:
-        result["accepted_tokens_per_draft_step"] = round(delta["accepted_tokens"] / delta["drafts"], 3)
-        result["tokens_per_draft_step_incl_bonus"] = round((delta["accepted_tokens"] + delta["drafts"]) / delta["drafts"], 3)
-        result["acceptance_rate"] = round(delta["accepted_tokens"] / delta["draft_tokens"], 3) if delta["draft_tokens"] else None
+        result["accepted_tokens_per_draft_step"] = round(
+            delta["accepted_tokens"] / delta["drafts"], 3
+        )
+        result["tokens_per_draft_step_incl_bonus"] = round(
+            (delta["accepted_tokens"] + delta["drafts"]) / delta["drafts"], 3
+        )
+        result["acceptance_rate"] = (
+            round(delta["accepted_tokens"] / delta["draft_tokens"], 3)
+            if delta["draft_tokens"]
+            else None
+        )
     with open(a.out, "w") as f:
         json.dump(result, f, indent=2, ensure_ascii=False)
-    print(json.dumps({k: result[k] for k in ("concurrency", "requests", "wall_seconds",
-        "mean_decode_token_s", "mean_wall_token_s", "aggregate_completion_tokens_per_s",
-        "accepted_tokens_per_draft_step", "tokens_per_draft_step_incl_bonus", "acceptance_rate",
-        "metrics_delta") if k in result}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                k: result[k]
+                for k in (
+                    "concurrency",
+                    "requests",
+                    "wall_seconds",
+                    "mean_decode_token_s",
+                    "mean_wall_token_s",
+                    "aggregate_completion_tokens_per_s",
+                    "accepted_tokens_per_draft_step",
+                    "tokens_per_draft_step_incl_bonus",
+                    "acceptance_rate",
+                    "metrics_delta",
+                )
+                if k in result
+            },
+            ensure_ascii=False,
+        )
+    )
     for i, r in enumerate(rows):
         print(i, json.dumps(r, ensure_ascii=False))
 
