@@ -727,6 +727,34 @@ def test_acquire_read_releases_slot_when_reader_raises():
         reader.shutdown()
 
 
+@pytest.mark.parametrize("max_concurrent_batches", [1, 7, 13])
+def test_enqueue_does_not_block_with_inflight_connector_outputs(
+    max_concurrent_batches: int,
+):
+    max_chunks = 2 * max_concurrent_batches + 2
+    writer = MessageQueue(
+        n_reader=1,
+        n_local_reader=1,
+        max_chunk_bytes=1024 * 1024,
+        max_chunks=max_chunks,
+    )
+    reader = MessageQueue.create_from_handle(writer.export_handle(), rank=0)
+    messages = list(range(2 * max_concurrent_batches))
+    try:
+        writer.wait_until_ready()
+        reader.wait_until_ready()
+
+        # The engine has not read yet: both messages for every in-flight batch
+        # must fit without the writer blocking.
+        for message in messages:
+            writer.enqueue(message, timeout=5)
+
+        assert [reader.dequeue(timeout=5) for _ in messages] == messages
+    finally:
+        writer.shutdown()
+        reader.shutdown()
+
+
 def test_readable_reports_pending_message_without_consuming():
     writer = MessageQueue(
         n_reader=1,

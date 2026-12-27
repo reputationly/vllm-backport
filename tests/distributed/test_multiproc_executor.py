@@ -9,6 +9,7 @@ focusing on executor initialization, RPC calls, and distributed execution.
 import multiprocessing
 import os
 import socket
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,7 +18,7 @@ from vllm.config import VllmConfig
 from vllm.engine.arg_utils import EngineArgs
 from vllm.platforms import current_platform
 from vllm.v1.executor import multiproc_executor
-from vllm.v1.executor.multiproc_executor import MultiprocExecutor
+from vllm.v1.executor.multiproc_executor import MultiprocExecutor, WorkerProc
 
 MODEL = "facebook/opt-125m"
 
@@ -64,6 +65,34 @@ def test_multiproc_executor_counts_all_local_dp_workers(
     with pytest.raises(StopExecutorInit):
         executor._init_executor()
     executor._finalizer.detach()
+
+
+def test_worker_response_queue_sizes_for_inflight_batches(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    captured = {}
+
+    class FakeGroup:
+        def create_mq_broadcaster(self, **kwargs):
+            return object()
+
+        def create_single_reader_mq_broadcasters(self, **kwargs):
+            captured.update(kwargs)
+            return object(), []
+
+    monkeypatch.setattr(
+        multiproc_executor, "get_inner_dp_world_group", lambda: FakeGroup()
+    )
+    worker = object.__new__(WorkerProc)
+    worker.worker = SimpleNamespace(rank=0)
+    vllm_config = SimpleNamespace(
+        parallel_config=SimpleNamespace(nnodes_within_dp=2),
+        max_concurrent_batches=7,
+    )
+
+    worker._init_message_queues(object(), vllm_config)
+
+    assert captured == {"reader_rank_in_group": 0, "max_chunks": 16}
 
 
 def create_vllm_config(

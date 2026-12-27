@@ -796,7 +796,10 @@ class WorkerProc:
             # that include handles for all ranks
             self.worker_response_mq, self.peer_response_handles = (
                 get_inner_dp_world_group().create_single_reader_mq_broadcasters(
-                    reader_rank_in_group=0
+                    reader_rank_in_group=0,
+                    # Every in-flight batch may report both the model
+                    # output and KV connector output from this rank.
+                    max_chunks=2 * vllm_config.max_concurrent_batches + 2,
                 )
             )
 
