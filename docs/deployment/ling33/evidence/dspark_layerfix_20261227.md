@@ -91,3 +91,11 @@ Checked sgl-project/sglang `python/sglang/srt/models/bailing_moe_v3.py`
 - So the layer-id fix and capture point now match the reference; the remaining
   long-form acceptance ~1.9-2.1 vs GSM/HumanEval 5.0-5.6 is NOT explained by
   these two. No tensor-level cross-implementation comparison performed.
+
+
+Additional confirmation: SGLang residual/access.py `final_norm_pair` calls
+`hidden_states, residual = norm(hidden_states, residual)` then `capture(residual)`.
+The doc says capture gets the same updated residual (pre-normalization, with
+fused add/norm rounding order). This matches vLLM's `hidden_states + residual`
+captured before `self.norm` for aux id72 (layer71). Thus the layer index and
+capture tensor semantics are aligned between the two implementations.
