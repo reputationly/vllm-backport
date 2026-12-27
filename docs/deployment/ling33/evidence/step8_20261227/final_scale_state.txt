@@ -1,0 +1,10 @@
+After user follow-up:
+- Deleted model223 ling-3.3-flash-rollback and cleaned all six former experiment nodes.
+- Kept model224 ling-3.3-flash configuration unchanged (TP2xPP12, DSpark [[1,1,5],[2,4,3],[5,8,2]], gpu0.88, Mooncake prefix ling33-dspark-tp2pp12b-20261227).
+- Labeled the six freed nodes ling33-final:pin and scaled model224 to replicas=2.
+- Final model224 state: replicas=2, ready_replicas=2.
+- Replica 1: newapi-A100-0013 head (10.0.0.69:40010) on 0013/0027/0019/0044/0004/0051.
+- Replica 2: newapi-A100-0018 head (10.0.0.99:40033) on 0018/0007/0016/0017/0038/0021.
+- Direct requests to both instances returned OK.
+- Route117 target128 -> model224 active, ready_targets=1. Twelve gateway requests increased request_success_total by 8 on replica1 and 4 on replica2.
+- Only ling-3.3-flash remains among Ling 3.3 model definitions; old config still available in rollback payload backup if rebuilding is ever needed.

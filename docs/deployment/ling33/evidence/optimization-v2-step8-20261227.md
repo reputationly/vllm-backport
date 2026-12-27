@@ -117,12 +117,26 @@ Raw outputs: `step8_20261227/step8_final_regression.json` and
   runs with 0 errors. Raw JSONL, scored JSONL and summary files are under
   `step8_20261227/`; `quality_summary.json` contains the exact aggregate.
 
-## Final route and rollback state
+## Final route and replica state
 
 After all quality runs passed, route target128 (`route117`, public name
 `ling-3.3-flash`) was cut from rollback model223 to final model224. The target
 state became **active**, route117 reports **targets=1, ready_targets=1**, and
 the gateway returned `FINAL_TP2_OK` (and `ROUTE_FINAL_OK` after updating the
-route description to the final TP2×PP12 config). Rollback model223 with the
-old TP4×PP6 image/config remains ready on the former experiment nodes and can
-be re-targeted with the saved route-target update if rollback is needed.
+route description to the final TP2×PP12 config).
+
+Per a follow-up user request, rollback model223 was then deleted and its six
+nodes cleaned. The final model224 configuration was kept unchanged and scaled
+to **2 replicas** on the combined 12-node pool. Final state:
+`ling-3.3-flash replicas=2, ready_replicas=2`:
+
+- replica 1 head `newapi-A100-0013` (`10.0.0.69:40010`), nodes
+  `0013/0027/0019/0044/0004/0051`;
+- replica 2 head `newapi-A100-0018` (`10.0.0.99:40033`), nodes
+  `0018/0007/0016/0017/0038/0021`.
+
+Both instances answer direct requests, and 12 gateway requests added 8 stop
+successes to replica 1 and 4 to replica 2, confirming load-balanced serving.
+Only `ling-3.3-flash` remains among Ling 3.3 model definitions; the old
+TP4×PP6 payload is archived as `model_rollback_payload.json` for manual
+rebuild if ever needed.
