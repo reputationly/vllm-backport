@@ -25,3 +25,14 @@ speed is flat (mean wall 51.47 ->50.94, decode52.66), one post-window run dipped
 below 50 wall while all three decode>=50; the gate was already passed before this
 change. c4/c8 after the window change, 1M inference, Mooncake, and quality rerun
 were NOT run in this step. No production change; test10 left running for follow-up.
+
+Post-window follow-up (same test10, 1M @0.90, no Mooncake):
+- concurrency4: mean decode39.34 tok/s, mean wall35.66, aggregate133.39 tok/s,
+  accept/draft0.883, 1.883 tokens/step incl bonus, 1817 drafts.
+- concurrency8: mean decode23.62, mean wall22.89, aggregate171.05, accept0.896,
+  1.896 tokens/step, 3486 drafts. No regression vs pre-window (40.43/25.35).
+- real needle run1: prompt_tokens889988, TTF72.27s, completion7, needle407125 correct.
+- real needle run2: prompt_tokens994800, TTF83.07s, completion7, needle523917 correct.
+  PP5 free after runs: 2117 MiB. These are not a controlled TTF comparison with
+  the old 935615/103.25s baseline (different node/block size/load); only proves
+  the 1M path still answers correctly. Mooncake/quality rerun not done.
