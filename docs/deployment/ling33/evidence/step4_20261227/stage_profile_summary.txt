@@ -1,0 +1,7 @@
+PP0: main GIL samples 540/559 total, mean power 189.2 W, 15 layers (14 GDN +1 sparse)
+PP1: main GIL samples 399/400, mean power 186.3 W, 12 layers (10 GDN +2 sparse)
+PP2: main GIL samples 396/397, mean power 167.1 W, 12 layers (11 GDN +1 sparse)
+PP3: main GIL samples 430/431, mean power 185.1 W, 12 layers (10 GDN +2 sparse)
+PP4: main GIL samples 428/428, mean power 175.0 W, 12 layers (11 GDN +1 sparse)
+PP5: main GIL samples 362/364, mean power 160.5 W, 9 layers (7 GDN +2 sparse +3 draft KV groups)
+Prompt profile request: 953,709 tokens, TTF66.57 s.

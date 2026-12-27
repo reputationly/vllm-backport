@@ -1,0 +1,7 @@
+Candidate partition: 13,12,13,12,13,9 (moves one GDN layer from PP0 to each of PP2 and PP4)
+- Startup failed with ValueError from kv_cache_planning.py: "To serve at least one request with the model's max seq len (1048576), (2.52 GiB KV cache is needed, which is larger than the available KV cache memory (2.24 GiB). ... estimated maximum model length is 914688."
+- PP2 model loading memory: 31.58 GiB (was 29.23); Available KV: 2.24 GiB (was 4.60).
+- PP4 model loading memory: 31.58 GiB (was 29.23); Available KV: 2.24 GiB (was 4.60).
+- PP0 model loading memory: 23.02 GiB (was 27.71); Available KV: 10.5 GiB (was 5.78).
+- PP1/PP3/PP5 unchanged (Available KV 4.57/4.55/7.48 GiB).
+Thus one MoE layer costs ~2.35 GiB per GPU at current TP4, and no current middle stage can accept one while serving 1M, let alone keeping capacity >=1.6x (current 1.75x).
