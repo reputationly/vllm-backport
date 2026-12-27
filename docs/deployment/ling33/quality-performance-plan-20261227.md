@@ -81,3 +81,16 @@
   仍为9，**0 条新增 JIT**。warmup-cache 任务完成。
 - 该做法是配置层修复；任何 `VLLM_STARTUP_WARMUP_TOKENS` 恰为 `max_num_batched_tokens` 整数倍
   的模型都有同一种尾块未覆盖可能，未来可考虑在代码里默认减1。
+
+## R3：本地质量基线（官方侧仍缺 key）
+
+- 固定题集 + runner + IFEval 官方 strict scorer 已加入
+  `docs/deployment/ling33/eval/`；详见 `eval/README.md` 与 `eval/results/README.md`。
+- GSM8K 100题，temp0，thinking off，max_tokens768：**98/100 (98%)**，全部正常 stop。
+  错题：gsm8k-119 算错（gold 95200，模型 99076.92）、gsm8k-1042（gold 3，模型 3.5）。
+- IFEval 50题，temp0，thinking off：
+  - max_tokens1024 首次：7条 length 截断，prompt 76%、instruction 83.33%（作废作对照）。
+  - max_tokens2048 重跑：**50/50 stop，prompt-level 78% (39/50)，instruction-level 84.72%**。
+- 但是**只有本地一轮**，没有官方同题数；temperature=0 仍有复现性风险，不能把单次
+  98%/78%当成稳定精度，也不能与官网比高低。等官方 key 后同题同参数跑并多次重复。
+- 工具调用题集/runner 还未完成，下一步补。
