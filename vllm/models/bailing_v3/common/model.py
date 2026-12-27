@@ -54,6 +54,7 @@ from vllm.model_executor.models.utils import (
     make_empty_intermediate_tensors_factory,
     make_layers,
     maybe_prefix,
+    spec_decode_needs_target_embed,
 )
 from vllm.platforms import current_platform
 from vllm.sequence import IntermediateTensors
@@ -313,7 +314,7 @@ class BailingMoeV3Model(nn.Module, EagleModelMixin):
         self.embed_dim = config.hidden_size
         self.num_layers = config.num_hidden_layers
 
-        if get_pp_group().is_first_rank:
+        if get_pp_group().is_first_rank or spec_decode_needs_target_embed(vllm_config):
             self.word_embeddings = VocabParallelEmbedding(
                 self.vocab_size,
                 self.embed_dim,

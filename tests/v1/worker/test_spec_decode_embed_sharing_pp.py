@@ -365,3 +365,39 @@ def test_nemotron_shares_target_embedding_and_refit(
         nemotron_draft.get_input_embeddings(torch.tensor([1])),
         torch.full((1, HIDDEN), 3.0),
     )
+
+
+@pytest.mark.parametrize("rank", [0, 3, 5])
+def test_ling_target_allocates_embedding_on_needed_pp_stage(monkeypatch, rank):
+    """DSpark's last PP stage must also allocate the target input embedding."""
+    from vllm.models.bailing_v3.common import model as ling_model
+
+    pp = lambda: SimpleNamespace(
+        world_size=6, is_first_rank=rank == 0, is_last_rank=rank == 5
+    )
+    monkeypatch.setattr(ling_model, "get_pp_group", pp)
+    monkeypatch.setattr("vllm.distributed.parallel_state.get_pp_group", pp)
+    monkeypatch.setattr(ling_model, "VocabParallelEmbedding", lambda *_, **kw: _embed())
+    monkeypatch.setattr(
+        ling_model, "make_layers", lambda *_, **kw: (0, 0, nn.ModuleList())
+    )
+    monkeypatch.setattr(ling_model, "RMSNorm", lambda *_, **kw: nn.Identity())
+    hf_config = SimpleNamespace(
+        vocab_size=VOCAB,
+        hidden_size=HIDDEN,
+        num_hidden_layers=0,
+        rms_norm_eps=1e-5,
+        index_topk=None,
+    )
+    vllm_config = SimpleNamespace(
+        model_config=SimpleNamespace(hf_config=hf_config),
+        quant_config=None,
+        cache_config=None,
+        speculative_config=fake_speculative_config(
+            method="dspark",
+            num_speculative_tokens=5,
+            draft_model_config=SimpleNamespace(may_use_target_embed=True),
+        ),
+    )
+    target = ling_model.BailingMoeV3Model(vllm_config=vllm_config)
+    assert isinstance(target.word_embeddings, nn.Embedding) is (rank in (0, 5))
