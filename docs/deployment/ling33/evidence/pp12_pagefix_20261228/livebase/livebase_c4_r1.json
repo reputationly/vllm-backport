@@ -1,0 +1,71 @@
+{
+  "concurrency": 4,
+  "requests": 4,
+  "max_tokens": 1500,
+  "temperature": 0.0,
+  "top_p": 1.0,
+  "top_k": -1,
+  "wall_seconds": 27.96,
+  "rows": [
+    {
+      "error": null,
+      "prompt_tokens": 82,
+      "completion_tokens": 910,
+      "finish_reason": "stop",
+      "ttft_s": 0.587,
+      "total_s": 27.954,
+      "decode_token_s": 33.23,
+      "wall_token_s": 32.55,
+      "tpot_ms": 30.1,
+      "stream_chunks": 465
+    },
+    {
+      "error": null,
+      "prompt_tokens": 82,
+      "completion_tokens": 913,
+      "finish_reason": "stop",
+      "ttft_s": 0.674,
+      "total_s": 27.421,
+      "decode_token_s": 34.18,
+      "wall_token_s": 33.3,
+      "tpot_ms": 29.3,
+      "stream_chunks": 453
+    },
+    {
+      "error": null,
+      "prompt_tokens": 82,
+      "completion_tokens": 856,
+      "finish_reason": "stop",
+      "ttft_s": 0.674,
+      "total_s": 27.316,
+      "decode_token_s": 32.1,
+      "wall_token_s": 31.34,
+      "tpot_ms": 31.2,
+      "stream_chunks": 452
+    },
+    {
+      "error": null,
+      "prompt_tokens": 82,
+      "completion_tokens": 853,
+      "finish_reason": "stop",
+      "ttft_s": 0.721,
+      "total_s": 26.533,
+      "decode_token_s": 33.08,
+      "wall_token_s": 32.15,
+      "tpot_ms": 30.2,
+      "stream_chunks": 437
+    }
+  ],
+  "aggregate_completion_tokens_per_s": 126.34,
+  "mean_decode_token_s": 33.15,
+  "mean_wall_token_s": 32.34,
+  "metrics_delta": {
+    "drafts": 1805.0,
+    "draft_tokens": 7217.0,
+    "accepted_tokens": 1729.0,
+    "verified_tokens": 7217.0
+  },
+  "accepted_tokens_per_draft_step": 0.958,
+  "tokens_per_draft_step_incl_bonus": 1.958,
+  "acceptance_rate": 0.24
+}

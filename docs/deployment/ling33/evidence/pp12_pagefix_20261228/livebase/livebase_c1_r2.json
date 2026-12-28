@@ -1,0 +1,35 @@
+{
+  "concurrency": 1,
+  "requests": 1,
+  "max_tokens": 1500,
+  "temperature": 0.0,
+  "top_p": 1.0,
+  "top_k": -1,
+  "wall_seconds": 23.89,
+  "rows": [
+    {
+      "error": null,
+      "prompt_tokens": 82,
+      "completion_tokens": 863,
+      "finish_reason": "stop",
+      "ttft_s": 0.58,
+      "total_s": 23.887,
+      "decode_token_s": 37.0,
+      "wall_token_s": 36.13,
+      "tpot_ms": 27.0,
+      "stream_chunks": 476
+    }
+  ],
+  "aggregate_completion_tokens_per_s": 36.13,
+  "mean_decode_token_s": 37.0,
+  "mean_wall_token_s": 36.13,
+  "metrics_delta": {
+    "drafts": 475.0,
+    "draft_tokens": 2375.0,
+    "accepted_tokens": 389.0,
+    "verified_tokens": 2375.0
+  },
+  "accepted_tokens_per_draft_step": 0.819,
+  "tokens_per_draft_step_incl_bonus": 1.819,
+  "acceptance_rate": 0.164
+}

@@ -1,0 +1,18 @@
+=== before optv2-s2-queuefix-pass1
+vllm:prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 0.0
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 131071.0
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 0.0
+{"prompt_tokens": 967841, "completion_tokens": 800, "finish_reason": "length", "ttft_s": 49.45, "total_s": 67.77, "accepted_tokens_per_draft": 1.1617250673854447, "tokens_per_draft_step_incl_bonus": 2.161725067385445, "metrics_delta": {"drafts": 371.0, "draft_tokens": 1855.0, "accepted_tokens": 431.0, "verified_tokens": 1855.0}}
+=== after optv2-s2-queuefix-pass1
+vllm:prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 0.0
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 1.098912e+06
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 0.0
+=== before optv2-s2-queuefix-pass2
+vllm:prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 0.0
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 1.098912e+06
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 0.0
+{"prompt_tokens": 968073, "completion_tokens": 800, "finish_reason": "length", "ttft_s": 49.42, "total_s": 68.36, "accepted_tokens_per_draft": 1.0861618798955615, "tokens_per_draft_step_incl_bonus": 2.0861618798955615, "metrics_delta": {"drafts": 383.0, "draft_tokens": 1915.0, "accepted_tokens": 416.0, "verified_tokens": 1915.0}}
+=== after optv2-s2-queuefix-pass2
+vllm:prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 0.0
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 2.066985e+06
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-pa-fix-test"} 0.0

@@ -1,0 +1,6 @@
+model224 ling-3.3-flash replicas 2 ready 2 backend v035-ling33-20261227-1226-custom partition 9,6,6,6,6,6,6,6,6,6,6,3 ['--gpu-memory-utilization=0.88']
+inst 2660 running newapi-A100-0007 40005
+inst 2659 running newapi-A100-0016 40027
+route117 1 1
+ling33_models [(224, 'ling-3.3-flash', 2, 2)]
+gateway REVERT_OK

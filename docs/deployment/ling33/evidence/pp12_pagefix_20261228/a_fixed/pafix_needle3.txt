@@ -1,0 +1,6 @@
+=== depth=0.1 needle=618274
+{"prompt_tokens": 963104, "completion_tokens": 7, "ttf_s": 48.7, "total_s": 48.77, "needle": "618274", "depth": 0.1, "contains_needle": true, "content": "618274"}
+=== depth=0.5 needle=593817
+{"prompt_tokens": 963104, "completion_tokens": 7, "ttf_s": 46.26, "total_s": 46.33, "needle": "593817", "depth": 0.5, "contains_needle": true, "content": "593817"}
+=== depth=0.9 needle=846205
+{"prompt_tokens": 963104, "completion_tokens": 7, "ttf_s": 45.37, "total_s": 45.45, "needle": "846205", "depth": 0.9, "contains_needle": true, "content": "846205"}

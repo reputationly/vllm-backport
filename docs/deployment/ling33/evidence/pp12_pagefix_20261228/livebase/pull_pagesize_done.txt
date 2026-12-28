@@ -1,0 +1,12 @@
+newapi-A100-0013 rc=0
+newapi-A100-0027 rc=0
+newapi-A100-0019 rc=0
+newapi-A100-0044 rc=0
+newapi-A100-0004 rc=0
+newapi-A100-0051 rc=0
+newapi-A100-0018 rc=0
+newapi-A100-0007 rc=0
+newapi-A100-0016 rc=0
+newapi-A100-0017 rc=0
+newapi-A100-0038 rc=0
+newapi-A100-0021 rc=0
