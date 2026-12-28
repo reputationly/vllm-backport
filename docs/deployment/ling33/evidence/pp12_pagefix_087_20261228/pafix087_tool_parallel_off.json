@@ -1,0 +1,971 @@
+{
+ "mode": "parallel",
+ "thinking": "off",
+ "limit": 40,
+ "passed": 40,
+ "total": 40,
+ "seconds": 32.72,
+ "rows": [
+  {
+   "index": 0,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Paris",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Paris",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 5.77,
+   "error": null
+  },
+  {
+   "index": 1,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "London",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "London",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 5.77,
+   "error": null
+  },
+  {
+   "index": 2,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Berlin",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Berlin",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 5.77,
+   "error": null
+  },
+  {
+   "index": 3,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Madrid",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Madrid",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 6.66,
+   "error": null
+  },
+  {
+   "index": 4,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Rome",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Rome",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 5.77,
+   "error": null
+  },
+  {
+   "index": 5,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Lisbon",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Lisbon",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 6.66,
+   "error": null
+  },
+  {
+   "index": 6,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Vienna",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Vienna",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 3.33,
+   "error": null
+  },
+  {
+   "index": 7,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Prague",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Prague",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 3.4,
+   "error": null
+  },
+  {
+   "index": 8,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Warsaw",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Warsaw",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 5.21,
+   "error": null
+  },
+  {
+   "index": 9,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Athens",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Athens",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 5.22,
+   "error": null
+  },
+  {
+   "index": 10,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Dublin",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Dublin",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 6.74,
+   "error": null
+  },
+  {
+   "index": 11,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Oslo",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Oslo",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 6.74,
+   "error": null
+  },
+  {
+   "index": 12,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Stockholm",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Stockholm",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 6.74,
+   "error": null
+  },
+  {
+   "index": 13,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Helsinki",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Helsinki",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.44,
+   "error": null
+  },
+  {
+   "index": 14,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Copenhagen",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Copenhagen",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.69,
+   "error": null
+  },
+  {
+   "index": 15,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Amsterdam",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Amsterdam",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.69,
+   "error": null
+  },
+  {
+   "index": 16,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Brussels",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Brussels",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.47,
+   "error": null
+  },
+  {
+   "index": 17,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Zurich",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Zurich",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 3.07,
+   "error": null
+  },
+  {
+   "index": 18,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Geneva",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Geneva",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 5.93,
+   "error": null
+  },
+  {
+   "index": 19,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Budapest",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Budapest",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.18,
+   "error": null
+  },
+  {
+   "index": 20,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Bucharest",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Bucharest",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.18,
+   "error": null
+  },
+  {
+   "index": 21,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Sofia",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Sofia",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.18,
+   "error": null
+  },
+  {
+   "index": 22,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Zagreb",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Zagreb",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.21,
+   "error": null
+  },
+  {
+   "index": 23,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Ljubljana",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Ljubljana",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.52,
+   "error": null
+  },
+  {
+   "index": 24,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Bratislava",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Bratislava",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.52,
+   "error": null
+  },
+  {
+   "index": 25,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Tallinn",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Tallinn",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 7.37,
+   "error": null
+  },
+  {
+   "index": 26,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Riga",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Riga",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 2.14,
+   "error": null
+  },
+  {
+   "index": 27,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Vilnius",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Vilnius",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 9.24,
+   "error": null
+  },
+  {
+   "index": 28,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Reykjavik",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Reykjavik",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 10.38,
+   "error": null
+  },
+  {
+   "index": 29,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Luxembourg",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Luxembourg",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 8.59,
+   "error": null
+  },
+  {
+   "index": 30,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "New York",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "New York",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 6.19,
+   "error": null
+  },
+  {
+   "index": 31,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Chicago",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Chicago",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 5.44,
+   "error": null
+  },
+  {
+   "index": 32,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Boston",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Boston",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 9.33,
+   "error": null
+  },
+  {
+   "index": 33,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Seattle",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Seattle",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 9.33,
+   "error": null
+  },
+  {
+   "index": 34,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Denver",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Denver",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 8.03,
+   "error": null
+  },
+  {
+   "index": 35,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Miami",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Miami",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 6.17,
+   "error": null
+  },
+  {
+   "index": 36,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Dallas",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Dallas",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 5.32,
+   "error": null
+  },
+  {
+   "index": 37,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Phoenix",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Phoenix",
+      "format": "12h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 4.26,
+   "error": null
+  },
+  {
+   "index": 38,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Toronto",
+      "unit": "celsius"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Toronto",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 3.7,
+   "error": null
+  },
+  {
+   "index": 39,
+   "ok": true,
+   "why": "ok",
+   "got": [
+    {
+     "name": "get_weather",
+     "args": {
+      "city": "Vancouver",
+      "unit": "fahrenheit"
+     }
+    },
+    {
+     "name": "get_time",
+     "args": {
+      "city": "Vancouver",
+      "format": "24h"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "seconds": 2.65,
+   "error": null
+  }
+ ],
+ "tool_strict": false
+}

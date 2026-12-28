@@ -1,0 +1,15 @@
+{
+ "prompt_tokens": 967841,
+ "completion_tokens": 510,
+ "finish_reason": "stop",
+ "ttft_s": 50.0,
+ "total_s": 62.34,
+ "accepted_tokens_per_draft": 1.0688259109311742,
+ "tokens_per_draft_step_incl_bonus": 2.068825910931174,
+ "metrics_delta": {
+  "drafts": 247.0,
+  "draft_tokens": 1235.0,
+  "accepted_tokens": 264.0,
+  "verified_tokens": 1235.0
+ }
+}

@@ -1,0 +1,12 @@
+=== required/off
+{"mode": "required", "thinking": "off", "passed": 40, "total": 40, "seconds": 19.05}
+=== required/on
+{"mode": "required", "thinking": "on", "passed": 40, "total": 40, "seconds": 44.5}
+=== named/off
+{"mode": "named", "thinking": "off", "passed": 40, "total": 40, "seconds": 24.03}
+=== named/on
+{"mode": "named", "thinking": "on", "passed": 40, "total": 40, "seconds": 46.07}
+=== parallel/off
+{"mode": "parallel", "thinking": "off", "passed": 40, "total": 40, "seconds": 32.72}
+=== parallel/on
+{"mode": "parallel", "thinking": "on", "passed": 40, "total": 40, "seconds": 67.49}

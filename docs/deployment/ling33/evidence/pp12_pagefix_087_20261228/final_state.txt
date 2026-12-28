@@ -1,0 +1,6 @@
+model233 ling-3.3-flash replicas 2 ready 2 backend v035-ling33-20261228-0040-custom partition 8,7,6,6,5,7,6,6,5,7,6,3 ['--gpu-memory-utilization=0.87']
+inst 2664 running newapi-A100-0013 10.0.0.69 40040 subs ['newapi-A100-0007', 'newapi-A100-0018', 'newapi-A100-0038', 'newapi-A100-0021', 'newapi-A100-0051']
+inst 2663 running newapi-A100-0019 10.0.0.92 40000 subs ['newapi-A100-0016', 'newapi-A100-0017', 'newapi-A100-0044', 'newapi-A100-0027', 'newapi-A100-0004']
+route117 ling-3.3-flash targets 1 ready 1
+target [(233, 'active', 100)]
+ling33_models [(233, 'ling-3.3-flash', 2, 2)]

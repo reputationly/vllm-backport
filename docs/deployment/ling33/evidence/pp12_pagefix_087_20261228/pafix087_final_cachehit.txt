@@ -1,0 +1,9 @@
+before
+vllm:prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash"} 0.0
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling-3.3-flash"} 131071.0
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash"} 0.0
+{"prompt_tokens": 963104, "completion_tokens": 7, "ttf_s": 5.06, "total_s": 5.17, "needle": "593817", "depth": 0.5, "contains_needle": true, "content": "593817"}
+after
+vllm:prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash"} 0.0
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling-3.3-flash"} 1.094175e+06
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash"} 963072.0

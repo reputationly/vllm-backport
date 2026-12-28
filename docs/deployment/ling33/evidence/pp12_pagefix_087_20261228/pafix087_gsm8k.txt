@@ -1,0 +1,1 @@
+{"dataset": "gsm8k", "n": 100, "correct": 95, "accuracy": 0.95, "errors": 0, "thinking": "off", "output": "results/pafix087_gsm8k_100.jsonl"}
