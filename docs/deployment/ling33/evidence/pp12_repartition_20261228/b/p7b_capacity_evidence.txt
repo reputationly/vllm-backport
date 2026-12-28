@@ -1,0 +1,42 @@
+===newapi-A100-0013
+ling-3.3-flash-p7b-test-1kupe-run-0
+(Worker_PP0_TP1 pid=261) INFO 12-28 07:35:58 [model_runner.py:461] Model loading took 13.5 GiB memory and 96.159041 seconds
+(Worker_PP0_TP0 pid=259) INFO 12-28 07:35:59 [model_runner.py:461] Model loading took 13.5 GiB memory and 96.462148 seconds
+(Worker_PP1_TP1 pid=265) INFO 12-28 07:36:20 [model_runner.py:461] Model loading took 24.6 GiB memory and 117.496734 seconds
+(Worker_PP1_TP0 pid=263) INFO 12-28 07:36:21 [model_runner.py:461] Model loading took 24.6 GiB memory and 118.361316 seconds
+(Worker_PP0_TP0 pid=259) INFO 12-28 07:39:18 [gpu_worker.py:866] Available KV cache memory: 18.1 GiB
+===newapi-A100-0027
+ling-3.3-flash-p7b-test-1kupe-f0-run-0
+(Worker_PP3_TP0 pid=230) INFO 12-28 07:38:55 [model_runner.py:461] Model loading took 24.56 GiB memory and 272.762008 seconds
+(Worker_PP2_TP0 pid=226) INFO 12-28 07:38:55 [model_runner.py:461] Model loading took 24.56 GiB memory and 272.764417 seconds
+(Worker_PP2_TP1 pid=228) INFO 12-28 07:38:55 [model_runner.py:461] Model loading took 24.56 GiB memory and 272.791011 seconds
+(Worker_PP3_TP1 pid=232) INFO 12-28 07:38:55 [model_runner.py:461] Model loading took 24.56 GiB memory and 272.815129 seconds
+(Worker_PP2_TP0 pid=226) INFO 12-28 07:39:11 [gpu_worker.py:866] Available KV cache memory: 7.22 GiB
+===newapi-A100-0019
+ling-3.3-flash-p7b-test-1kupe-f2-run-0
+(Worker_PP6_TP0 pid=221) INFO 12-28 07:37:21 [model_runner.py:461] Model loading took 24.56 GiB memory and 178.906148 seconds
+(Worker_PP6_TP1 pid=223) INFO 12-28 07:37:22 [model_runner.py:461] Model loading took 24.56 GiB memory and 179.385991 seconds
+(Worker_PP7_TP1 pid=227) INFO 12-28 07:37:25 [model_runner.py:461] Model loading took 24.56 GiB memory and 182.521356 seconds
+(Worker_PP7_TP0 pid=225) INFO 12-28 07:37:25 [model_runner.py:461] Model loading took 24.56 GiB memory and 183.004017 seconds
+(Worker_PP6_TP0 pid=221) INFO 12-28 07:39:11 [gpu_worker.py:866] Available KV cache memory: 7.22 GiB
+===newapi-A100-0044
+ling-3.3-flash-p7b-test-1kupe-f3-run-0
+(Worker_PP8_TP1 pid=228) INFO 12-28 07:37:14 [model_runner.py:461] Model loading took 24.56 GiB memory and 171.506906 seconds
+(Worker_PP8_TP0 pid=226) INFO 12-28 07:37:14 [model_runner.py:461] Model loading took 24.56 GiB memory and 171.783010 seconds
+(Worker_PP9_TP0 pid=230) INFO 12-28 07:37:33 [model_runner.py:461] Model loading took 27.52 GiB memory and 191.151343 seconds
+(Worker_PP9_TP1 pid=232) INFO 12-28 07:37:34 [model_runner.py:461] Model loading took 27.52 GiB memory and 191.268393 seconds
+(Worker_PP8_TP0 pid=226) INFO 12-28 07:39:10 [gpu_worker.py:866] Available KV cache memory: 7.22 GiB
+===newapi-A100-0004
+ling-3.3-flash-p7b-test-1kupe-f1-run-0
+(Worker_PP5_TP1 pid=227) INFO 12-28 07:38:07 [model_runner.py:461] Model loading took 28.53 GiB memory and 224.299546 seconds
+(Worker_PP4_TP1 pid=223) INFO 12-28 07:38:07 [model_runner.py:461] Model loading took 23.6 GiB memory and 224.390891 seconds
+(Worker_PP5_TP0 pid=225) INFO 12-28 07:38:07 [model_runner.py:461] Model loading took 28.53 GiB memory and 224.703573 seconds
+(Worker_PP4_TP0 pid=221) INFO 12-28 07:38:07 [model_runner.py:461] Model loading took 23.6 GiB memory and 224.818260 seconds
+(Worker_PP4_TP0 pid=221) INFO 12-28 07:39:11 [gpu_worker.py:866] Available KV cache memory: 9.3 GiB
+===newapi-A100-0051
+ling-3.3-flash-p7b-test-1kupe-f4-run-0
+(Worker_PP11_TP1 pid=232) INFO 12-28 07:38:42 [model_runner.py:461] Model loading took 20.28 GiB memory and 260.094890 seconds
+(Worker_PP11_TP0 pid=230) INFO 12-28 07:38:42 [model_runner.py:461] Model loading took 20.28 GiB memory and 260.190825 seconds
+(Worker_PP10_TP0 pid=226) INFO 12-28 07:39:06 [model_runner.py:461] Model loading took 24.6 GiB memory and 283.347241 seconds
+(Worker_PP10_TP1 pid=228) INFO 12-28 07:39:06 [model_runner.py:461] Model loading took 24.6 GiB memory and 283.472428 seconds
+(Worker_PP10_TP0 pid=226) INFO 12-28 07:39:10 [gpu_worker.py:866] Available KV cache memory: 7.74 GiB

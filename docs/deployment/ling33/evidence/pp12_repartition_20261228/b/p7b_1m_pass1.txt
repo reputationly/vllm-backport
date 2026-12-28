@@ -1,0 +1,9 @@
+===before
+vllm:prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-p7b-test"} 0.0
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling-3.3-flash-p7b-test"} 131071.0
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-p7b-test"} 0.0
+{"prompt_tokens": 967841, "completion_tokens": 516, "finish_reason": "stop", "ttft_s": 50.96, "total_s": 63.15, "accepted_tokens_per_draft": 1.064, "tokens_per_draft_step_incl_bonus": 2.064, "metrics_delta": {"drafts": 250.0, "draft_tokens": 1250.0, "accepted_tokens": 266.0, "verified_tokens": 1250.0}}
+===after
+vllm:prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-p7b-test"} 0.0
+vllm:external_prefix_cache_queries_total{engine="0",model_name="ling-3.3-flash-p7b-test"} 1.098912e+06
+vllm:external_prefix_cache_hits_total{engine="0",model_name="ling-3.3-flash-p7b-test"} 0.0
