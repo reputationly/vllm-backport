@@ -2210,6 +2210,35 @@ def test_unify_kv_cache_spec_page_size_mamba():
     assert kv_cache_planning.unify_kv_cache_spec_page_size(specs) == specs
 
 
+def test_resolve_mamba_page_size_padded_across_pipeline_stages():
+    """A stage with only Mamba layers inherits the attention-aligned page size."""
+    page_size = 32768
+    mamba = lambda page=None: mamba_layer(  # noqa: E731
+        new_mamba_spec(page_size_padded=page), enable_prefix_caching=True
+    )
+    stage_with_attention = {
+        "attn": new_kv_cache_layer(num_kv_heads=4),
+        "mamba.0": mamba(page_size),
+    }
+    stage_without_attention = {"mamba.1": mamba()}
+
+    assert (
+        kv_cache_planning.resolve_mamba_page_size_padded(
+            [stage_with_attention, stage_without_attention]
+        )
+        == page_size
+    )
+
+    # Once every stage is padded, there is nothing to publish.
+    assert (
+        kv_cache_planning.resolve_mamba_page_size_padded(
+            [stage_with_attention, {"mamba.1": mamba(page_size)}]
+        )
+        is None
+    )
+    assert kv_cache_planning.resolve_mamba_page_size_padded([{}, {}]) is None
+
+
 @pytest.mark.parametrize("use_override", [True, False])
 def test_kv_cache_reserves_null_block_for_max_model_len(use_override):
     """A KV cache sized to exactly the blocks a max_model_len request needs must

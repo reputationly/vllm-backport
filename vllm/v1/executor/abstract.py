@@ -202,6 +202,12 @@ class Executor(ABC):
         """Publish the Mamba block size resolved for the whole model."""
         self.collective_rpc("set_mamba_block_size", args=(mamba_block_size,))
 
+    def set_mamba_page_size_padded(self, mamba_page_size_padded: int) -> None:
+        """Publish the Mamba page size resolved for the whole model."""
+        self.collective_rpc(
+            "set_mamba_page_size_padded", args=(mamba_page_size_padded,)
+        )
+
     def get_supported_kv_cache_layouts(self) -> list[list[str]]:
         """Layouts each worker's backends support, most preferred first."""
         return self.collective_rpc("get_supported_kv_cache_layouts")

@@ -1511,6 +1511,40 @@ def resolve_mamba_block_size(
     )
 
 
+def resolve_mamba_page_size_padded(
+    layer_configs: list[dict[str, KVCacheLayerConfig]],
+) -> int | None:
+    """Mamba page size aligned to the attention page on every worker, or None
+    if all Mamba specs already agree.
+
+    Workers with non-SSM attention layers align their Mamba pages to the
+    attention page size. A pipeline stage with only Mamba layers has no local
+    attention layer to align against, so its Mamba specs stay unpadded; the
+    scheduler nevertheless groups Mamba layers across stages and needs one page
+    size. Propagate the largest aligned Mamba page to all stages.
+    """
+    mamba_specs = [
+        lc.spec
+        for worker in layer_configs
+        for lc in worker.values()
+        if isinstance(lc.spec, MambaSpec)
+    ]
+    aligned_pages = {
+        spec.page_size_padded
+        for spec in mamba_specs
+        if spec.page_size_padded is not None
+    }
+    if not aligned_pages:
+        return None
+    common_page = max(
+        max(aligned_pages),
+        *(spec.real_page_size_bytes for spec in mamba_specs),
+    )
+    if all(spec.page_size_bytes == common_page for spec in mamba_specs):
+        return None
+    return common_page
+
+
 def get_global_kv_cache_groups(
     vllm_config: VllmConfig,
     layer_configs: list[dict[str, KVCacheLayerConfig]],

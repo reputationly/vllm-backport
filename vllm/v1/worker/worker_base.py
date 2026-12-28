@@ -115,6 +115,10 @@ class WorkerBase:
         """Assign the Mamba block size resolved by the core."""
         self.vllm_config.cache_config.mamba_block_size = mamba_block_size
 
+    def set_mamba_page_size_padded(self, mamba_page_size_padded: int) -> None:
+        """Assign the Mamba page size resolved by the core."""
+        self.vllm_config.cache_config.mamba_page_size_padded = mamba_page_size_padded
+
     def get_supported_kv_cache_layouts(self) -> list[str]:
         """Layout names every attention backend supports, most preferred first."""
         backends = get_current_attn_backends(self.vllm_config)

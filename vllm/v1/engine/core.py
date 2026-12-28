@@ -63,6 +63,7 @@ from vllm.v1.core.kv_cache_planning import (
     get_kv_cache_configs,
     get_pipeline_stages,
     resolve_mamba_block_size,
+    resolve_mamba_page_size_padded,
 )
 from vllm.v1.core.kv_cache_utils import (
     BlockHash,
@@ -303,6 +304,11 @@ class EngineCore:
         if mamba_block_size is not None:
             vllm_config.cache_config.mamba_block_size = mamba_block_size
             self.model_executor.set_mamba_block_size(mamba_block_size)
+        mamba_page_size_padded = resolve_mamba_page_size_padded(layer_configs)
+        if mamba_page_size_padded is not None:
+            vllm_config.cache_config.mamba_page_size_padded = mamba_page_size_padded
+            self.model_executor.set_mamba_page_size_padded(mamba_page_size_padded)
+        if mamba_block_size is not None or mamba_page_size_padded is not None:
             layer_configs = self.model_executor.get_kv_cache_layer_configs()
 
         # Resolve the KV cache layout before memory profiling: workers that
