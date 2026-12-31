@@ -31,6 +31,7 @@ _VLLM_RENDERERS = {
     "hy_v4": ("hy_v4", "HYV4Renderer"),
     "kimi_audio": ("hf", "HfRenderer"),
     "kimi_k3": ("kimi_k3", "KimiK3Renderer"),
+    "minicpmo5_5": ("minicpmo5_5", "MiniCPMO5_5Renderer"),
     "mistral": ("mistral", "MistralRenderer"),
     "terratorch": ("terratorch", "TerratorchRenderer"),
     "unlimited_ocr2": ("unlimited_ocr2", "UnlimitedOCR2Renderer"),
